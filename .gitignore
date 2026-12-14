@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.env*
+!.env.example
+.DS_Store
+.claude/
+
+# Private: this repository is public, so these stay on this Mac
+Initial Design Brief.txt
+PLAN.md
+private/
+*.csv
+*.ofx
+*.qfx
+*.xlsx
