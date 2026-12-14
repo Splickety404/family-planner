@@ -8,3 +8,7 @@ This repository is public. It must never contain passwords, secret keys, bank ex
 - `npm test` checks who can see what in the database
 - `npm run build` makes the files GitHub Pages serves
 - `design/prototype.html` is the approved clickable design, with made-up data
+
+## Trying changes
+
+`npm run dev`, then open the local address with `?demo` added for made-up data that needs no sign-in. `npm test` checks the repeat rules, offline syncing and database access.

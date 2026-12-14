@@ -1,0 +1,44 @@
+import { createContext, useContext, type CSSProperties } from 'react'
+import type { CalEvent, Household, Member, Op, Rows, Task } from '../lib/types.ts'
+
+export type Sheet =
+  | { kind: 'add' } | { kind: 'look' } | { kind: 'holidays' } | { kind: 'lists' }
+  | { kind: 'type'; id: string | null }
+  | { kind: 'event'; id: string; date: string }
+  | { kind: 'eventForm'; event: CalEvent | null; date: string }
+  | { kind: 'scope'; event: CalEvent; date: string; edited: (Partial<CalEvent> & { starts_on: string; ends_on: string }) | null }
+  | { kind: 'task'; id: string; message?: string }
+  | { kind: 'taskForm'; task: Task | null; start?: Partial<Task> }
+
+export type AppState = {
+  rows: Rows; home: Household; me: Member; people: Member[]; today: string
+  /** Makes the changes now, shows a message, and offers Undo. */
+  run: (ops: Op[], message?: string) => void
+  say: (message: string) => void
+  open: (s: Sheet) => void
+  close: () => void
+  signOut: () => void
+  waiting: number
+}
+export const AppContext = createContext<AppState>(null!)
+export const useApp = () => useContext(AppContext)
+
+export const COLORS: Record<string, [name: string, dark: string, light: string]> = {
+  sage: ['Sage', '#5c7556', '#dde6d6'], blush: ['Blush', '#a85f58', '#f4ddd7'], gold: ['Gold', '#80642a', '#efe2c4'],
+  sky: ['Sky', '#4c6f8a', '#d8e5ed'], lavender: ['Lavender', '#75628f', '#e5deee'], plum: ['Plum', '#8a4f6d', '#f0dae4'],
+  teal: ['Teal', '#3f7672', '#d3e6e3'], ginger: ['Ginger', '#a0562f', '#f6dfcd'], stone: ['Stone', '#6a6055', '#e8e1d6'],
+}
+export const tint = (color: string | null | undefined): CSSProperties => {
+  const [, c, t] = COLORS[color ?? ''] ?? COLORS.stone
+  return { '--c': c, '--tint': t } as CSSProperties
+}
+export const peopleColor = (a: Pick<AppState, 'people' | 'home'>, ids: string[]) =>
+  ids.length > 1 ? a.home.both_color : a.people.find((p) => p.id === ids[0])?.color ?? 'stone'
+export const typeOf = (a: Pick<AppState, 'rows'>, e: CalEvent) => a.rows.event_types.find((t) => t.id === e.type_id)
+export const eventColor = (a: AppState, e: CalEvent) => e.color ?? typeOf(a, e)?.color ?? peopleColor(a, e.member_ids)
+export const eventIcon = (a: AppState, e: CalEvent) => e.icon ?? typeOf(a, e)?.icon ?? 'star'
+export const names = (a: AppState, ids: string[]) => {
+  const n = a.people.filter((p) => ids.includes(p.id)).map((p) => p.display_name)
+  return n.length ? n.length === 1 ? n[0] : n.slice(0, -1).join(', ') + ' and ' + n.at(-1) : 'Anyone'
+}
+export const byPlace = <T extends { position: number; id: string }>(list: T[]) => [...list].sort((x, y) => x.position - y.position || x.id.localeCompare(y.id))

@@ -1,0 +1,80 @@
+import { useState, type FormEvent } from 'react'
+import { deleteTask, moveTask, newId, put, saveSteps, set as change, skipTask } from '../lib/changes.ts'
+import { addDays, describeRepeat, lands, shortDate, weekday } from '../lib/dates.ts'
+import type { Task } from '../lib/types.ts'
+import { byPlace, eventColor, names, tint, useApp } from './app.ts'
+import { Dialog, RepeatField, startsCustom, tick, WhoField } from './bits.tsx'
+import { Icon } from './Icon.tsx'
+
+export function TaskSheet({ id, message }: { id: string; message?: string }) {
+  const a = useApp(), t = a.rows.tasks.find((x) => x.id === id)
+  const [moving, setMoving] = useState(false)
+  if (!t) return <Dialog title="Task removed"><p>This task was deleted.</p></Dialog>
+  const steps = byPlace(a.rows.task_steps.filter((s) => s.task_id === id)), left = steps.filter((s) => !s.done).length
+  const e = a.rows.events.find((x) => x.id === t.event_id), list = a.rows.task_lists.find((l) => l.id === t.list_id)
+  const late = !!t.due && t.due < a.today && !t.done_at
+  return (
+    <Dialog title={t.title}>
+      {message && left > 0 && <p className="late" style={{ margin: 0 }} role="alert">{message}</p>}
+      <p>{t.done_at ? 'Finished ' + shortDate(new Date(t.done_at).toLocaleDateString('en-CA'), a.today) + (t.done_by ? ` by ${names(a, [t.done_by])}` : '') : t.due ? <span className={late ? 'red' : ''}>{late ? 'Was due ' : 'Due '}{shortDate(t.due, a.today)}</span> : 'No due date'}, {names(a, t.member_ids)}<br />
+        <span className="soft">{list?.name ?? 'No list'}, {t.priority} priority{t.repeat_unit && `, ${describeRepeat(t).toLowerCase()}${t.repeat_from === 'done' ? ' after it’s finished' : ''}`}</span></p>
+      {t.notes && <p className="soft" style={{ whiteSpace: 'pre-wrap' }}>{t.notes}</p>}
+      {steps.length > 0 && <div><h3>Steps</h3>{steps.map((s) => <label className="cb" key={s.id}><input type="checkbox" checked={s.done} disabled={!!t.done_at} onChange={(ev) => a.run([change('task_steps', s.id, { done: ev.target.checked })])} />{s.title}</label>)}</div>}
+      {e && <button className="ev k" style={tint(eventColor(a, e))} onClick={() => a.open({ kind: 'event', id: e.id, date: t.event_date ?? e.starts_on })}><Icon name="link" /><div><b>{e.title}</b><span>Linked event, {shortDate(t.event_date ?? e.starts_on, a.today)}</span></div></button>}
+      <button className="btn p" onClick={() => { if (!left) a.close(); tick(a, t) }}>{t.done_at ? 'Mark not done' : 'Mark done'}</button>
+      {t.repeat_unit && !t.done_at && <div className="two">
+        <button className="btn" onClick={() => { const { ops, next } = skipTask(t, a.today); if (next) { a.run(ops, `Skipped. Next: ${shortDate(next, a.today)}`); a.close() } else a.say('This was the last one, so there is nothing to skip to.') }}>Skip this one</button>
+        <button className="btn" aria-expanded={moving} onClick={() => setMoving(!moving)}>Move this one</button></div>}
+      {moving && <label>New date, for this one only<input type="date" value={t.due ?? ''} onChange={(ev) => { if (ev.target.value) a.run(moveTask(t, ev.target.value), `Moved to ${shortDate(ev.target.value, a.today)}`) }} /></label>}
+      <div className="two"><button className="btn" onClick={() => a.open({ kind: 'taskForm', task: t })}>Edit</button><button className="btn d" onClick={() => { a.run(deleteTask(a.rows, t), 'Task deleted'); a.close() }}>Delete</button></div>
+    </Dialog>
+  )
+}
+
+export function TaskForm({ task, start }: { task: Task | null; start?: Partial<Task> }) {
+  const a = useApp(), lists = byPlace(a.rows.task_lists)
+  const [v, setV] = useState<Task>(() => task ?? {
+    id: '', household_id: a.home.id, list_id: lists[0]?.id ?? null, title: '', notes: '', due: null, member_ids: [a.me.id], priority: 'medium', repeat_unit: null, repeat_every: 1, repeat_days: [], repeat_until: null,
+    repeat_from: 'due', repeat_anchor: null, event_id: null, event_date: null, done_at: null, done_by: null, ...start,
+  })
+  const [steps, setSteps] = useState(() => task ? byPlace(a.rows.task_steps.filter((s) => s.task_id === task.id)).map((s) => s.title).join('\n') : '')
+  const [custom, setCustom] = useState(() => startsCustom(v)), [error, setError] = useState('')
+  const set = (x: Partial<Task>) => setV((o) => ({ ...o, ...x }))
+  function save(ev: FormEvent) {
+    ev.preventDefault()
+    const row = { ...v, title: v.title.trim() } as Task & { created_at?: string; updated_at?: string }
+    delete row.created_at; delete row.updated_at
+    if (!row.title) return setError('Give the task a name.')
+    if (row.repeat_unit && !row.due) return setError('A repeating task needs a first due date.')
+    if (row.repeat_unit && !row.repeat_every) return setError('Choose how often it repeats.')
+    if (row.repeat_until && row.due && row.repeat_until < row.due) return setError('The repeating stops before the task is due.')
+    const same = task && task.due === row.due && task.repeat_unit === row.repeat_unit && task.repeat_every === row.repeat_every && task.repeat_days.join() === row.repeat_days.join()
+    if (!same) {
+      if (row.repeat_unit === 'week' && row.repeat_days.length && !lands(row, row.due!, row.due!)) row.due = addDays(row.due!, Math.min(...row.repeat_days.map((d) => (d - weekday(row.due!) + 7) % 7)))
+      row.repeat_anchor = null // the pattern now follows the date chosen here
+    }
+    const titles = steps.split('\n').map((s) => s.trim().slice(0, 200)).filter(Boolean)
+    if (task) { const { id, household_id, done_at, done_by, ...edits } = row; a.run([change('tasks', id, edits), ...saveSteps(a.rows, { id, household_id }, titles)], 'Task updated') }
+    else { const id = newId(); a.run([put('tasks', { ...row, id }), ...saveSteps(a.rows, { id, household_id: row.household_id }, titles)], 'Task added') }
+    a.close()
+  }
+  const e = a.rows.events.find((x) => x.id === v.event_id)
+  return (
+    <Dialog title={task ? 'Edit task' : 'New task'}>
+      <form className="sh" style={{ padding: 0 }} onSubmit={save} noValidate>
+        {e && <p className="soft">For {e.title}</p>}
+        <label>Task<input value={v.title} maxLength={200} onChange={(ev) => set({ title: ev.target.value })} autoFocus={!task} /></label>
+        <div className="two"><label>Due<input type="date" value={v.due ?? ''} onChange={(ev) => set({ due: ev.target.value || null })} /></label>
+          <label>Priority<select value={v.priority} onChange={(ev) => set({ priority: ev.target.value as Task['priority'] })}><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label></div>
+        <WhoField value={v.member_ids} set={(member_ids) => set({ member_ids })} />
+        <label>List<select value={v.list_id ?? ''} onChange={(ev) => set({ list_id: ev.target.value || null })}>{!v.list_id && <option value="">No list</option>}{lists.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></label>
+        <RepeatField value={v} set={set} custom={custom} setCustom={setCustom} />
+        {v.repeat_unit && <label>Count from<select value={v.repeat_from} onChange={(ev) => set({ repeat_from: ev.target.value as Task['repeat_from'] })}><option value="due">The due date (like trash day)</option><option value="done">The day it’s finished (like a filter)</option></select></label>}
+        <label>Steps, one per line<textarea rows={3} value={steps} onChange={(ev) => setSteps(ev.target.value)} /></label>
+        <label>Notes<textarea rows={2} value={v.notes} onChange={(ev) => set({ notes: ev.target.value })} /></label>
+        {error && <p role="alert" className="error">{error}</p>}
+        <button className="btn p">Save task</button>
+      </form>
+    </Dialog>
+  )
+}

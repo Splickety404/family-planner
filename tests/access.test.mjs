@@ -1,31 +1,7 @@
 // Runs the real database setup in an in-memory Postgres and checks who can see what.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
-import { PGlite } from '@electric-sql/pglite'
-
-const A = '00000000-0000-0000-0000-00000000000a', B = '00000000-0000-0000-0000-00000000000b'
-const HELPER = '00000000-0000-0000-0000-00000000000c', STRANGER = '00000000-0000-0000-0000-00000000000d'
-const read = (p) => readFile(new URL(p, import.meta.url), 'utf8')
-
-async function setup() {
-  const db = new PGlite()
-  await db.exec(`create role anon; create role authenticated; create schema auth;
-    grant usage on schema auth, public to anon, authenticated;
-    create table auth.users (id uuid primary key, email text);
-    create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
-    alter default privileges in schema public grant all on tables to anon, authenticated;
-    insert into auth.users values ('${A}','first@example.com'),('${B}','second@example.com'),('${HELPER}','helper@example.com'),('${STRANGER}','stranger@example.com');`)
-  await db.exec(await read('../supabase/migrations/0001_foundation.sql'))
-  const first = (await read('../supabase/setup/first-household.sql')).replace('FIRST_EMAIL', 'First@example.com').replace('SECOND_EMAIL', 'second@example.com')
-  await db.exec(first)
-  const as = async (uid, sql, role = 'authenticated') => {
-    await db.exec(`select set_config('test.uid', '${uid}', false); set role ${role}`)
-    try { return await db.query(sql) } finally { await db.exec('reset role') }
-  }
-  const h = (await db.query('select id from public.households')).rows[0].id
-  return { db, as, h, first }
-}
+import { A, B, HELPER, STRANGER, setup } from './helpers.mjs'
 
 test('both owners see the household; strangers and signed-out visitors do not', async () => {
   const { as } = await setup()
@@ -64,4 +40,30 @@ test('running the household setup twice changes nothing', async () => {
   const { db, first } = await setup()
   await assert.rejects(db.exec(first), /already exists/)
   assert.equal((await db.query('select count(*)::int n from public.households')).rows[0].n, 1)
+})
+
+test('calendar and tasks follow the section rules, and starting data is added once', async () => {
+  const { db, as, h } = await setup()
+  assert.equal((await as(A, 'select * from public.event_types')).rows.length, 8)
+  assert.equal((await as(B, 'select * from public.task_lists')).rows.length, 1)
+  const id = (await as(A, `insert into public.members (household_id, user_id, display_name) values ('${h}','${HELPER}','Helper') returning id`)).rows[0].id
+  await as(A, `insert into public.member_access values ('${id}','calendar','view')`)
+  await as(A, `insert into public.events (household_id, title, starts_on, ends_on) values ('${h}','Party','2026-12-20','2026-12-20')`)
+  await as(A, `insert into public.tasks (household_id, title) values ('${h}','Secret gift')`)
+  assert.equal((await as(HELPER, 'select * from public.events')).rows.length, 1)
+  assert.equal((await as(HELPER, 'select * from public.tasks')).rows.length, 0)
+  assert.equal((await as(HELPER, `delete from public.events returning id`)).rows.length, 0)
+  await assert.rejects(as(HELPER, `insert into public.events (household_id, title, starts_on, ends_on) values ('${h}','X','2026-12-20','2026-12-20')`), /row-level security/)
+  for (const t of ['events', 'tasks', 'task_lists', 'task_steps', 'event_types', 'member_prefs']) {
+    assert.equal((await as(STRANGER, `select * from public.${t}`)).rows.length, 0)
+    await assert.rejects(as('', `select * from public.${t}`, 'anon'), /permission denied/)
+  }
+  assert.equal((await db.query(`select count(*)::int n from pg_publication_tables where pubname='supabase_realtime'`)).rows[0].n, 8)
+})
+
+test('each person can only see and change their own Home layout', async () => {
+  const { as } = await setup()
+  assert.equal((await as(A, 'select * from public.member_prefs')).rows.length, 1)
+  assert.equal((await as(A, `update public.member_prefs set widgets='[]' returning id`)).rows.length, 1)
+  assert.equal((await as(B, 'select * from public.member_prefs')).rows[0].widgets.length, 3)
 })
