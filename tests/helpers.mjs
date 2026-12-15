@@ -4,7 +4,7 @@ import { PGlite } from '@electric-sql/pglite'
 
 export const A = '00000000-0000-0000-0000-00000000000a', B = '00000000-0000-0000-0000-00000000000b'
 export const HELPER = '00000000-0000-0000-0000-00000000000c', STRANGER = '00000000-0000-0000-0000-00000000000d'
-const read = (p) => readFile(new URL(p, import.meta.url), 'utf8')
+export const read = (p) => readFile(new URL(p, import.meta.url), 'utf8')
 
 export async function setup() {
   const db = new PGlite()
@@ -20,6 +20,7 @@ export async function setup() {
   await db.exec(first)
   await db.exec(await read('../supabase/migrations/0002_calendar_tasks.sql'))
   await db.exec(await read('../supabase/migrations/0003_google_calendar.sql'))
+  await db.exec(await read('../supabase/migrations/0004_sheet_backup.sql'))
   const as = async (uid, sql, role = 'authenticated') => {
     await db.exec(`select set_config('test.uid', '${uid}', false); set role ${role}`)
     try { return await db.query(sql) } finally { await db.exec('reset role') }

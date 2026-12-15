@@ -1,6 +1,6 @@
 export type Unit = 'day' | 'week' | 'month' | 'year'
 export type Repeat = { repeat_unit: Unit | null; repeat_every: number; repeat_days: number[]; repeat_until: string | null }
-export type Household = { id: string; name: string; both_color: string; holidays: string[]; google_calendar_id?: string | null; time_zone?: string | null; google_synced_at?: string | null; google_problem?: string | null }
+export type Household = { id: string; name: string; both_color: string; holidays: string[]; google_calendar_id?: string | null; time_zone?: string | null; google_synced_at?: string | null; google_problem?: string | null; google_sheet_id?: string | null; backup_at?: string | null; backup_problem?: string | null }
 export type Member = { id: string; household_id: string; user_id: string | null; display_name: string; color: string; role: string; created_at?: string }
 export type EventType = { id: string; household_id: string; name: string; icon: string; color: string | null; position: number }
 export type CalEvent = Repeat & {

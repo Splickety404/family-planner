@@ -1,7 +1,7 @@
 // Runs the real database setup in an in-memory Postgres and checks who can see what.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { A, B, HELPER, STRANGER, setup } from './helpers.mjs'
+import { A, B, HELPER, STRANGER, read, setup } from './helpers.mjs'
 
 test('both owners see the household; strangers and signed-out visitors do not', async () => {
   const { as } = await setup()
@@ -90,4 +90,14 @@ test('an owner can add a person who doesn’t sign in, such as a child', async (
   await as(A, `insert into public.members (household_id, display_name, color) values ('${h}', 'Kid', 'teal')`)
   assert.equal((await as(B, `select * from public.members where user_id is null`)).rows.length, 1)
   assert.equal((await as(A, `select * from public.member_prefs`)).rows.length, 1)
+})
+
+test('the backup key is hidden from everyone, and only the server can set the Sheet', async () => {
+  const { db, as } = await setup()
+  assert.equal((await db.query('select length(key) n from private.backup_key')).rows[0].n, 64)
+  await db.exec(await read('../supabase/migrations/0004_sheet_backup.sql'))
+  assert.equal((await db.query('select count(*)::int n from private.backup_key')).rows[0].n, 1)
+  for (const role of ['authenticated', 'anon']) await assert.rejects(as(role === 'anon' ? '' : A, 'select * from private.backup_key', role), /permission denied/)
+  await assert.rejects(as(A, `update public.households set google_sheet_id = 'x'`), /permission denied/)
+  assert.equal((await as(A, 'select backup_at, backup_problem from public.households')).rows.length, 1)
 })

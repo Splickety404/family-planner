@@ -12,7 +12,7 @@ export function demoRemote(): Remote {
   const week = { repeat_unit: 'week' as const }, gift = ev('Kids gift exchange', addDays(today, 9), { start_time: '15:00', end_time: '17:00', type_id: 'Social' }), wrap = tk('Wrap presents', addDays(today, 8), { list_id: 'l2', member_ids: [A, S] })
   const step = (title: string, done: boolean, position: number): Step => ({ id: newId(), household_id: h, task_id: wrap.id, title, done, position })
   let rows: Rows = {
-    households: [{ id: h, name: 'Sample household', both_color: 'gold', holidays: ['christmaseve', 'christmas', 'newyear', 'thanksgiving'], google_calendar_id: 'demo', time_zone: 'America/Chicago', google_synced_at: new Date().toISOString(), google_problem: null }],
+    households: [{ id: h, name: 'Sample household', both_color: 'gold', holidays: ['christmaseve', 'christmas', 'newyear', 'thanksgiving'], google_calendar_id: 'demo', time_zone: 'America/Chicago', google_synced_at: new Date().toISOString(), google_problem: null, google_sheet_id: 'demo', backup_at: null, backup_problem: null }],
     members: [{ id: A, household_id: h, user_id: 'demo-alex', display_name: 'Alex', color: 'sage', role: 'owner', created_at: '1' }, { id: S, household_id: h, user_id: 'demo-sam', display_name: 'Sam', color: 'blush', role: 'owner', created_at: '2' }],
     member_prefs: [{ id: A, widgets: [['next', 1], ['today', 1], ['soon', 2]] }],
     event_types: [type('Family', 'house', 0), type('School', 'school', 1), type('Work', 'briefcase', 2), type('Social', 'gift', 3), type('Pets', 'paw', 4, 'ginger')],

@@ -20,6 +20,7 @@ export type AppState = {
   signOut: () => void
   waiting: number
   syncCalendar: () => void
+  backupNow: () => Promise<string>
 }
 export const AppContext = createContext<AppState>(null!)
 export const useApp = () => useContext(AppContext)

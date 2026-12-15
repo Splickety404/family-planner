@@ -38,7 +38,7 @@ export function Planner({ remote, userId, signOut }: { remote: Remote; userId: s
   if (!me || !home) return <Plain title="No household yet"><p>Your sign-in works, but it hasn’t been added to a household.</p><button className="btn" onClick={signOut}>Sign out</button></Plain>
 
   const app: AppState = {
-    rows: withGoogle(snap.rows), syncCalendar: () => remote.calendar?.(true), home, me, today, waiting: snap.waiting, signOut,
+    rows: withGoogle(snap.rows), syncCalendar: () => remote.calendar?.(true), backupNow: () => remote.backup?.() ?? Promise.resolve('Backups aren’t available here.'), home, me, today, waiting: snap.waiting, signOut,
     people: snap.rows.members.filter((m) => m.household_id === home.id).sort((x, y) => (x.created_at ?? '').localeCompare(y.created_at ?? '') || x.display_name.localeCompare(y.display_name)),
     run: (ops, text) => { const back = store.change(ops); if (text) note({ text, back }) },
     say: (text) => note({ text }), open: setSheet, close: () => setSheet(null),

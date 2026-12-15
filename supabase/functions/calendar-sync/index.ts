@@ -1,40 +1,16 @@
 // Copies the household's events to its Google calendar, and Google's own events back for the app to show.
 // Runs on Supabase. The robot's key comes from the GOOGLE_SERVICE_ACCOUNT secret and never leaves the server.
 import postgres from 'npm:postgres@3.4.7'
-import { createRemoteJWKSet, jwtVerify } from 'npm:jose@6.1.0'
+import { call as callGoogle, cors, GoogleError, googleToken, reply, robot as readRobot, signedIn } from '../_shared/google.ts'
 import { explain, fromGoogle, plan, type AppEvent, type GoogleItem, type Master, type Mirror, type Pushed } from './plan.ts'
 
 declare const Deno: { env: { get(k: string): string | undefined }; serve(h: (r: Request) => Promise<Response>): void }
 
-const URL_ = Deno.env.get('SUPABASE_URL')!
 const sql = postgres(Deno.env.get('SUPABASE_DB_URL')!, { prepare: false, max: 2, idle_timeout: 20 })
-const keys = createRemoteJWKSet(new URL(`${URL_}/auth/v1/.well-known/jwks.json`))
-const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, apikey, content-type, x-client-info', 'access-control-allow-methods': 'POST, OPTIONS' }
-const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, 'content-type': 'application/json' } })
 const API = 'https://www.googleapis.com/calendar/v3/calendars/'
 
-class GoogleError extends Error { constructor(public status: number, public where: string) { super(`${where} ${status}`) } }
-
-async function token(robot: { client_email: string; private_key: string }) {
-  const b64 = (b: ArrayBuffer | string) => btoa(typeof b === 'string' ? b : String.fromCharCode(...new Uint8Array(b))).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_')
-  const now = Math.floor(Date.now() / 1000)
-  const head = b64(JSON.stringify({ alg: 'RS256', typ: 'JWT' })) + '.' + b64(JSON.stringify({ iss: robot.client_email, scope: 'https://www.googleapis.com/auth/calendar', aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 }))
-  const pem = robot.private_key.replace(/-----[^-]+-----|\s/g, ''), der = Uint8Array.from(atob(pem), (c) => c.charCodeAt(0))
-  const key = await crypto.subtle.importKey('pkcs8', der, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign'])
-  const jwt = head + '.' + b64(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, new TextEncoder().encode(head)))
-  const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: jwt }) })
-  if (!r.ok) throw new GoogleError(401, 'sign-in')
-  return (await r.json()).access_token as string
-}
-
 function google(access: string, calendar: string) {
-  const call = async (where: string, path: string, init: RequestInit = {}) => {
-    for (let attempt = 0; ; attempt++) {
-      const r = await fetch(API + encodeURIComponent(calendar) + path, { ...init, headers: { authorization: 'Bearer ' + access, 'content-type': 'application/json' } })
-      if ((r.status === 429 || r.status >= 500 || (r.status === 403 && /rateLimit/i.test(await r.clone().text()))) && attempt < 3) { await new Promise((ok) => setTimeout(ok, 800 * 2 ** attempt)); continue }
-      return r
-    }
-  }
+  const call = (_where: string, path: string, init: RequestInit = {}) => callGoogle(access, API + encodeURIComponent(calendar) + path, init)
   const list = async (where: string, query: Record<string, string>) => {
     const items: GoogleItem[] = []
     for (let page = ''; ;) {
@@ -47,7 +23,7 @@ function google(access: string, calendar: string) {
 }
 
 async function sync(household: string) {
-  const robot = JSON.parse(Deno.env.get('GOOGLE_SERVICE_ACCOUNT') ?? 'null')
+  const robot = readRobot()
   return await sql.begin(async (tx) => {
     // One sync at a time per household: a second phone waits, then sees the finished state.
     await tx`select pg_advisory_xact_lock(hashtext(${'calendar-sync:' + household}))`
@@ -57,7 +33,7 @@ async function sync(household: string) {
     if (!robot?.private_key) return fail('The robot’s key is missing from Supabase’s secrets.')
     if (!h.time_zone) return fail('The household’s time zone isn’t set.')
     try {
-      const g = google(await token(robot), h.google_calendar_id), tz = h.time_zone as string
+      const g = google(await googleToken(robot!, 'https://www.googleapis.com/auth/calendar'), h.google_calendar_id), tz = h.time_zone as string
       const events = (await tx`select *, to_char(starts_on, 'YYYY-MM-DD') starts_on, to_char(ends_on, 'YYYY-MM-DD') ends_on, to_char(start_time, 'HH24:MI') start_time, to_char(end_time, 'HH24:MI') end_time,
         to_char(repeat_until, 'YYYY-MM-DD') repeat_until, array(select to_char(d, 'YYYY-MM-DD') from unnest(skipped) d) skipped from public.events where household_id = ${household}`) as unknown as AppEvent[]
       const types = await tx`select id, color from public.event_types where household_id = ${household}`, people = await tx`select id, color from public.members where household_id = ${household}`
@@ -95,7 +71,7 @@ async function sync(household: string) {
       await tx`update public.households set google_synced_at = now(), google_problem = null where id = ${household}`
       return `sent ${sent}, read ${mirror.length}`
     } catch (e) {
-      if (e instanceof GoogleError) return fail(explain(e.status, e.where, robot.client_email))
+      if (e instanceof GoogleError) return fail(explain(e.status, e.where, robot!.client_email))
       throw e
     }
   })
@@ -104,11 +80,8 @@ async function sync(household: string) {
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: cors })
   if (req.method !== 'POST') return reply({ error: 'Use POST.' }, 405)
-  let user: string
-  try {
-    const { payload } = await jwtVerify((req.headers.get('authorization') ?? '').replace(/^Bearer /, ''), keys, { issuer: `${URL_}/auth/v1`, audience: 'authenticated' })
-    user = payload.sub!
-  } catch { return reply({ error: 'Sign in first.' }, 401) }
+  const user = await signedIn(req)
+  if (!user) return reply({ error: 'Sign in first.' }, 401)
   // Anyone in the household who can see the calendar may ask for a sync; it only ever copies the household's own events.
   const [m] = await sql`select m.household_id from public.members m left join public.member_access a on a.member_id = m.id and a.section = 'calendar'
     where m.user_id = ${user} and (m.role = 'owner' or a.level in ('view', 'edit')) limit 1`

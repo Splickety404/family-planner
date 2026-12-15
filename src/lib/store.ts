@@ -9,6 +9,8 @@ export interface Remote {
   watch(changed: (table: TableName) => void, connected: () => void): () => void
   /** Asks the server to copy events to Google Calendar. */
   calendar?(now?: boolean): void
+  /** Copies everything to the Google Sheet now. Resolves with what happened. */
+  backup?(): Promise<string>
 }
 export interface Box { get(k: string): string | null; set(k: string, v: string): void; remove(k: string): void; keys(): string[] }
 export type Snapshot = { rows: Rows; ready: boolean; waiting: number; online: boolean; problem: string }
