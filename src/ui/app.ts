@@ -3,7 +3,7 @@ import type { CalEvent, Household, Member, Op, Rows, Task } from '../lib/types.t
 
 export type Sheet =
   | { kind: 'add' } | { kind: 'look' } | { kind: 'holidays' } | { kind: 'lists' }
-  | { kind: 'type'; id: string | null }
+  | { kind: 'type'; id: string | null } | { kind: 'people' }
   | { kind: 'event'; id: string; date: string }
   | { kind: 'eventForm'; event: CalEvent | null; date: string }
   | { kind: 'scope'; event: CalEvent; date: string; edited: (Partial<CalEvent> & { starts_on: string; ends_on: string }) | null }
@@ -19,6 +19,7 @@ export type AppState = {
   close: () => void
   signOut: () => void
   waiting: number
+  syncCalendar: () => void
 }
 export const AppContext = createContext<AppState>(null!)
 export const useApp = () => useContext(AppContext)

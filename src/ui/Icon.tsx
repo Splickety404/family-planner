@@ -1,5 +1,6 @@
 export const PATHS = {
   'home': 'M4 11l8-7 8 7v9h-5v-6H9v6H4z',
+  'person': 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0',
   'calendar': 'M5 6h14v14H5zM5 10h14M9 3v4M15 3v4',
   'tasks': 'M4 7l2 2 3-4M4 16l2 2 3-4M12 7h8M12 17h8',
   'more': 'M5 12h.01M12 12h.01M19 12h.01',

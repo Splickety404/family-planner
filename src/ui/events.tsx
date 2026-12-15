@@ -3,7 +3,7 @@ import { changeEvent, deleteEvent, newId, put, type Scope } from '../lib/changes
 import { addDays, daysBetween, describeRepeat, fmt, fmtTime, lands, minusMinutes, weekday } from '../lib/dates.ts'
 import type { CalEvent } from '../lib/types.ts'
 import { byPlace, eventColor, eventIcon, names, tint, typeOf, useApp, type Sheet } from './app.ts'
-import { ColorField, Dialog, RepeatField, startsCustom, SymbolField, TaskRow, WhoField } from './bits.tsx'
+import { ColorField, Dialog, RepeatField, startsCustom, SymbolField, TaskRow, TimeField, WhoField } from './bits.tsx'
 import { Icon } from './Icon.tsx'
 
 const longDate = (d: string) => fmt(d, { weekday: 'long', month: 'long', day: 'numeric' })
@@ -13,6 +13,16 @@ export function EventSheet({ id, date }: { id: string; date: string }) {
   if (!e) return <Dialog title="Event removed"><p>This event was deleted.</p></Dialog>
   const span = daysBetween(e.starts_on, e.ends_on), tasks = a.rows.tasks.filter((t) => t.event_id === id && (!e.repeat_unit || !t.event_date || t.event_date === date))
   const prep = addDays(date, -3)
+  if (e.google_link) return (
+    <Dialog title={e.title}>
+      <div className="ev k" style={tint(eventColor(a, e))}><Icon name="calendar" /><div><b>{longDate(date)}{span > 0 && ` to ${longDate(addDays(date, span))}`}</b>
+        <span>{e.start_time ? fmtTime(e.start_time) + (e.end_time ? ' to ' + fmtTime(e.end_time) : '') : 'All day'}</span></div></div>
+      {e.location && <p><a href={'https://maps.apple.com/?q=' + encodeURIComponent(e.location)} target="_blank" rel="noreferrer">{e.location}</a></p>}
+      {e.notes && <p className="soft" style={{ whiteSpace: 'pre-wrap' }}>{e.notes}</p>}
+      <p className="soft">Added in Google Calendar, so it can only be changed there.</p>
+      <a className="btn" href={e.google_link} target="_blank" rel="noreferrer">Open in Google Calendar</a>
+    </Dialog>
+  )
   return (
     <Dialog title={e.title}>
       <div className="ev k" style={tint(eventColor(a, e))}><Icon name={eventIcon(a, e)} /><div><b>{longDate(date)}{span > 0 && ` to ${longDate(addDays(date, span))}`}</b>
@@ -74,11 +84,11 @@ export function EventForm({ event, date }: { event: CalEvent | null; date: strin
         <div className="two">
           <label>Starts<input type="date" required value={v.starts_on} onChange={(e) => e.target.value && set({ starts_on: e.target.value, ends_on: addDays(e.target.value, Math.max(0, daysBetween(v.starts_on, v.ends_on))) })} /></label>
           <label>Ends<input type="date" required min={v.starts_on} value={v.ends_on} onChange={(e) => e.target.value && set({ ends_on: e.target.value })} /></label>
-          {v.start_time && <><label>Start time<input type="time" value={v.start_time} onChange={(e) => {
-            if (!e.target.value) return
-            const mins = (t: string) => +t.slice(0, 2) * 60 + +t.slice(3), len = v.end_time ? mins(v.end_time) - mins(v.start_time!) : 0, end = mins(e.target.value) + len
-            set({ start_time: e.target.value, ...(v.end_time && len > 0 && end < 1440 && { end_time: minusMinutes('00:00', -end) }) })
-          }} /></label><label>End time<input type="time" value={v.end_time ?? ''} onChange={(e) => set({ end_time: e.target.value || null })} /></label></>}
+          {v.start_time && <><TimeField label="Start time" value={v.start_time} set={(t) => {
+            if (!t) return
+            const mins = (x: string) => +x.slice(0, 2) * 60 + +x.slice(3), len = v.end_time ? mins(v.end_time) - mins(v.start_time!) : 0, end = mins(t) + len
+            set({ start_time: t, ...(v.end_time && len > 0 && end < 1440 && { end_time: minusMinutes('00:00', -end) }) })
+          }} /><TimeField label="End time" value={v.end_time} none="No end time" set={(end_time) => set({ end_time })} /></>}
         </div>
         <WhoField value={v.member_ids} set={(member_ids) => set({ member_ids })} />
         <label>Type<select value={v.type_id ?? ''} onChange={(e) => set({ type_id: e.target.value || null })}>{!v.type_id && <option value="">No type</option>}{types.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>

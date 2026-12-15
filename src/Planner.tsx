@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { todayLocal } from './lib/dates.ts'
 import { Store, type Remote } from './lib/store.ts'
-import type { Op } from './lib/types.ts'
+import type { CalEvent, GoogleEvent, Op, Rows } from './lib/types.ts'
 import { AppContext, type AppState, type Sheet } from './ui/app.ts'
 import { Dialog } from './ui/bits.tsx'
 import { EventForm, EventSheet, ScopeSheet } from './ui/events.tsx'
 import { Icon } from './ui/Icon.tsx'
-import { HolidaySheet, ListsSheet, LookSheet, TypeForm } from './ui/settings.tsx'
+import { HolidaySheet, ListsSheet, LookSheet, PeopleSheet, TypeForm } from './ui/settings.tsx'
 import { TaskForm, TaskSheet } from './ui/tasks.tsx'
 import { Calendar, type CalView } from './views/Calendar.tsx'
 import { Home } from './views/Home.tsx'
@@ -38,7 +38,7 @@ export function Planner({ remote, userId, signOut }: { remote: Remote; userId: s
   if (!me || !home) return <Plain title="No household yet"><p>Your sign-in works, but it hasn’t been added to a household.</p><button className="btn" onClick={signOut}>Sign out</button></Plain>
 
   const app: AppState = {
-    rows: snap.rows, home, me, today, waiting: snap.waiting, signOut,
+    rows: withGoogle(snap.rows), syncCalendar: () => remote.calendar?.(true), home, me, today, waiting: snap.waiting, signOut,
     people: snap.rows.members.filter((m) => m.household_id === home.id).sort((x, y) => (x.created_at ?? '').localeCompare(y.created_at ?? '') || x.display_name.localeCompare(y.display_name)),
     run: (ops, text) => { const back = store.change(ops); if (text) note({ text, back }) },
     say: (text) => note({ text }), open: setSheet, close: () => setSheet(null),
@@ -66,6 +66,7 @@ function SheetView({ sheet: s, day }: { sheet: Sheet; day: string }) {
     case 'look': return <LookSheet />
     case 'type': return <TypeForm id={s.id} />
     case 'holidays': return <HolidaySheet />
+    case 'people': return <PeopleSheet />
     case 'lists': return <ListsSheet />
     case 'event': return <EventSheet id={s.id} date={s.date} />
     case 'eventForm': return <EventForm event={s.event} date={s.date} />
@@ -79,6 +80,19 @@ function AddSheet({ day }: { day: string }) {
   return <AppContext.Consumer>{(a) => <Dialog title="Add"><div className="two">
     <button className="tile" onClick={() => a.open({ kind: 'eventForm', event: null, date: day })}><Icon name="calendar" />Event</button>
     <button className="tile" onClick={() => a.open({ kind: 'taskForm', task: null, start: { due: day } })}><Icon name="tasks" />Task</button></div></Dialog>}</AppContext.Consumer>
+}
+
+const asEvent = (g: GoogleEvent): CalEvent => ({
+  ...g, type_id: null, member_ids: [], color: null, icon: 'calendar', guests: '', travel_minutes: null,
+  repeat_unit: null, repeat_every: 1, repeat_days: [], repeat_until: null, skipped: [], google_link: g.link || 'https://calendar.google.com',
+})
+/** Google's events join the app's own, read-only. Kept stable so screens don't redraw for nothing. */
+const merged = new WeakMap<Rows, Rows>()
+function withGoogle(rows: Rows): Rows {
+  if (!rows.google_events.length) return rows
+  let m = merged.get(rows)
+  if (!m) merged.set(rows, m = { ...rows, events: [...rows.events, ...rows.google_events.map(asEvent)] })
+  return m
 }
 
 export const Plain = ({ title, children }: { title: string; children: React.ReactNode }) => <div className="plain"><h1>{title}</h1>{children}</div>

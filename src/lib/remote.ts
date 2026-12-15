@@ -9,7 +9,13 @@ const tidy = (r: Record<string, unknown>) => {
 }
 
 export function supabaseRemote(db: SupabaseClient): Remote {
+  let timer: ReturnType<typeof setTimeout> | undefined, last = 0
+  const calendar = (now = false) => {
+    clearTimeout(timer)
+    timer = setTimeout(() => { last = Date.now(); void db.functions.invoke('calendar-sync', { body: {} }).catch(() => {}) }, now ? 0 : 1500)
+  }
   return {
+    calendar,
     async fetch(table: TableName) {
       const all: Record<string, unknown>[] = []
       for (let from = 0; ; from += PAGE) {
@@ -30,7 +36,8 @@ export function supabaseRemote(db: SupabaseClient): Remote {
       let channel = db.channel('household')
       for (const table of TABLES) channel = channel.on('postgres_changes', { event: '*', schema: 'public', table }, () => changed(table))
       channel.subscribe((status) => { if (status === 'SUBSCRIBED') connected() })
-      const wake = () => { if (document.visibilityState === 'visible') connected() }
+      const wake = () => { if (document.visibilityState === 'visible') { connected(); if (Date.now() - last > 120000) calendar(true) } }
+      calendar(true)
       addEventListener('online', wake)
       document.addEventListener('visibilitychange', wake)
       return () => { void db.removeChannel(channel); removeEventListener('online', wake); document.removeEventListener('visibilitychange', wake) }

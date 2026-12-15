@@ -58,7 +58,9 @@ test('calendar and tasks follow the section rules, and starting data is added on
     assert.equal((await as(STRANGER, `select * from public.${t}`)).rows.length, 0)
     await assert.rejects(as('', `select * from public.${t}`, 'anon'), /permission denied/)
   }
-  assert.equal((await db.query(`select count(*)::int n from pg_publication_tables where pubname='supabase_realtime'`)).rows[0].n, 8)
+  // Every table the app shows gets live updates between phones; the private sync record does not.
+  assert.deepEqual((await db.query(`select tablename from pg_publication_tables where pubname='supabase_realtime' order by 1`)).rows.map((r) => r.tablename),
+    ['event_types', 'events', 'google_events', 'households', 'member_prefs', 'members', 'task_lists', 'task_steps', 'tasks'])
 })
 
 test('each person can only see and change their own Home layout', async () => {
@@ -66,4 +68,26 @@ test('each person can only see and change their own Home layout', async () => {
   assert.equal((await as(A, 'select * from public.member_prefs')).rows.length, 1)
   assert.equal((await as(A, `update public.member_prefs set widgets='[]' returning id`)).rows.length, 1)
   assert.equal((await as(B, 'select * from public.member_prefs')).rows[0].widgets.length, 3)
+})
+
+test('Google events are visible to the calendar’s viewers but changed only by the server', async () => {
+  const { db, as, h } = await setup()
+  await db.exec(`insert into public.google_events (id, household_id, title, starts_on, ends_on) values ('g1', '${h}', 'Dentist', '2026-12-20', '2026-12-20')`)
+  await db.exec(`insert into private.google_pushed values ('${h}', '${h}', 'x', 'y')`)
+  assert.equal((await as(A, 'select * from public.google_events')).rows.length, 1)
+  assert.equal((await as(STRANGER, 'select * from public.google_events')).rows.length, 0)
+  const id = (await as(A, `insert into public.members (household_id, user_id, display_name) values ('${h}','${HELPER}','Helper') returning id`)).rows[0].id
+  assert.equal((await as(HELPER, 'select * from public.google_events')).rows.length, 0)
+  await as(A, `insert into public.member_access values ('${id}','calendar','view')`)
+  assert.equal((await as(HELPER, 'select * from public.google_events')).rows.length, 1)
+  for (const sql of [`insert into public.google_events (id, household_id, title, starts_on, ends_on) values ('g2', '${h}', 'X', '2026-12-20', '2026-12-20')`, `update public.google_events set title = 'X'`, 'delete from public.google_events', 'select * from private.google_pushed', `update public.households set google_calendar_id = 'x'`])
+    await assert.rejects(as(A, sql), /permission denied/, sql)
+  await assert.rejects(as('', 'select * from public.google_events', 'anon'), /permission denied/)
+})
+
+test('an owner can add a person who doesn’t sign in, such as a child', async () => {
+  const { as, h } = await setup()
+  await as(A, `insert into public.members (household_id, display_name, color) values ('${h}', 'Kid', 'teal')`)
+  assert.equal((await as(B, `select * from public.members where user_id is null`)).rows.length, 1)
+  assert.equal((await as(A, `select * from public.member_prefs`)).rows.length, 1)
 })

@@ -43,6 +43,28 @@ export function TypeForm({ id }: { id: string | null }) {
   )
 }
 
+export function PeopleSheet() {
+  const a = useApp(), owner = a.me.role === 'owner', [name, setName] = useState('')
+  const free = Object.keys(COLORS).find((c) => !a.people.some((p) => p.color === c)) ?? 'stone'
+  return (
+    <Dialog title="People">
+      <div>{a.people.map((p) => (
+        <div className="row" key={p.id} style={{ padding: '4px 0' }}>
+          <span className="ava k" style={tint(p.color)}>{p.display_name[0]}</span>
+          {owner ? <input aria-label={'Name of ' + p.display_name} defaultValue={p.display_name} maxLength={40} onBlur={(e) => { const n = e.target.value.trim(); if (n && n !== p.display_name) a.run([change('members', p.id, { display_name: n })], 'Name changed'); else e.target.value = p.display_name }} />
+            : <span className="grow">{p.display_name}</span>}
+          <span className="soft sm" style={{ flex: 'none', width: 84 }}>{p.user_id ? 'Signs in' : 'No sign-in'}</span>
+        </div>))}</div>
+      {owner ? <>
+        <p className="soft sm">Add someone to give them events and tasks, such as a child. They won’t need a sign-in.</p>
+        <form className="row" onSubmit={(e) => { e.preventDefault(); const n = name.trim(); if (!n) return; a.run([put('members', { id: newId(), household_id: a.home.id, user_id: null, display_name: n, color: free, role: 'helper', created_at: new Date().toISOString() })], n + ' added'); setName('') }}>
+          <input aria-label="New person’s name" placeholder="Name" maxLength={40} value={name} onChange={(e) => setName(e.target.value)} /><button className="btn p">Add</button></form>
+        <button className="btn" onClick={() => a.open({ kind: 'look' })}><Icon name="palette" /> Choose colors</button>
+      </> : <p className="soft sm">Only the household’s owners can add people.</p>}
+    </Dialog>
+  )
+}
+
 export function HolidaySheet() {
   const a = useApp(), on = a.home.holidays
   return <Dialog title="Holidays"><div>{HOLIDAYS.map((h) => <label className="cb" key={h.id}><input type="checkbox" checked={on.includes(h.id)} onChange={(e) => a.run([change('households', a.home.id, { holidays: e.target.checked ? [...on, h.id] : on.filter((x) => x !== h.id) })])} />{h.name}</label>)}</div></Dialog>

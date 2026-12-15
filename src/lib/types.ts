@@ -1,13 +1,16 @@
 export type Unit = 'day' | 'week' | 'month' | 'year'
 export type Repeat = { repeat_unit: Unit | null; repeat_every: number; repeat_days: number[]; repeat_until: string | null }
-export type Household = { id: string; name: string; both_color: string; holidays: string[] }
+export type Household = { id: string; name: string; both_color: string; holidays: string[]; google_calendar_id?: string | null; time_zone?: string | null; google_synced_at?: string | null; google_problem?: string | null }
 export type Member = { id: string; household_id: string; user_id: string | null; display_name: string; color: string; role: string; created_at?: string }
 export type EventType = { id: string; household_id: string; name: string; icon: string; color: string | null; position: number }
 export type CalEvent = Repeat & {
   id: string; household_id: string; title: string; starts_on: string; ends_on: string; start_time: string | null; end_time: string | null
   type_id: string | null; member_ids: string[]; color: string | null; icon: string | null; location: string; notes: string; guests: string
   travel_minutes: number | null; skipped: string[]
+  /** Set only on events added in Google, which the app shows but doesn't change. */
+  google_link?: string
 }
+export type GoogleEvent = { id: string; household_id: string; title: string; starts_on: string; ends_on: string; start_time: string | null; end_time: string | null; location: string; notes: string; link: string }
 export type TaskList = { id: string; household_id: string; name: string; position: number; created_at?: string }
 export type Task = Repeat & {
   id: string; household_id: string; list_id: string | null; title: string; notes: string; due: string | null; member_ids: string[]
@@ -20,12 +23,12 @@ export type Prefs = { id: string; widgets: Widget[] }
 
 export type Tables = {
   households: Household; members: Member; member_prefs: Prefs; event_types: EventType
-  events: CalEvent; task_lists: TaskList; tasks: Task; task_steps: Step
+  events: CalEvent; google_events: GoogleEvent; task_lists: TaskList; tasks: Task; task_steps: Step
 }
 export type TableName = keyof Tables
 export type Rows = { [K in TableName]: Tables[K][] }
 // Parents come before children so a fresh copy never points at something missing.
-export const TABLES: TableName[] = ['households', 'members', 'member_prefs', 'event_types', 'events', 'task_lists', 'tasks', 'task_steps']
+export const TABLES: TableName[] = ['households', 'members', 'member_prefs', 'event_types', 'events', 'google_events', 'task_lists', 'tasks', 'task_steps']
 
 type Row = Record<string, unknown>
 export type Op = { table: TableName; kind: 'insert' | 'update' | 'delete'; id: string; row?: Row }

@@ -7,10 +7,13 @@ export interface Remote {
   fetch(table: TableName): Promise<Record<string, unknown>[] | null> // null = could not reach it
   send(op: Op): Promise<Result>
   watch(changed: (table: TableName) => void, connected: () => void): () => void
+  /** Asks the server to copy events to Google Calendar. */
+  calendar?(now?: boolean): void
 }
 export interface Box { get(k: string): string | null; set(k: string, v: string): void; remove(k: string): void; keys(): string[] }
 export type Snapshot = { rows: Rows; ready: boolean; waiting: number; online: boolean; problem: string }
 
+const CALENDAR = new Set<TableName>(['events', 'event_types', 'members', 'households'])
 const CACHE = 'planner.cache', QUEUE = 'planner.op.'
 const empty = () => Object.fromEntries(TABLES.map((t) => [t, []])) as unknown as Rows
 export const localBox: Box = {
@@ -110,7 +113,7 @@ export class Store {
       if (this.closed) return
       if (result === 'retry') { this.update({ online: false }); return this.later() }
       this.sent++
-      if (result === 'ok') this.base = apply(this.base, [op])
+      if (result === 'ok') { this.base = apply(this.base, [op]); if (CALENDAR.has(op.table)) this.remote.calendar?.() }
       this.box.remove(key)
       this.save()
       this.update(result === 'ok' ? { online: true } : { problem: 'One change couldn’t be saved, so it was undone.' })

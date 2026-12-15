@@ -95,6 +95,13 @@ export function SymbolField({ value, set, auto }: { value: string | null; set: (
   )
 }
 
+/** Times in 5-minute steps. A time saved some other way still shows as it is. */
+const TIMES = Array.from({ length: 288 }, (_, i) => `${String(Math.floor(i / 12)).padStart(2, '0')}:${String((i % 12) * 5).padStart(2, '0')}`)
+export function TimeField({ label, value, set, none }: { label: string; value: string | null; set: (v: string | null) => void; none?: string }) {
+  const list = value && !TIMES.includes(value) ? [...TIMES, value].sort() : TIMES
+  return <label>{label}<select value={value ?? ''} onChange={(e) => set(e.target.value || null)}>{none && <option value="">{none}</option>}{list.map((t) => <option key={t} value={t}>{fmtTime(t)}</option>)}</select></label>
+}
+
 const PRESETS: [string, string, Unit | null, number][] = [['none', 'Does not repeat', null, 1], ['day', 'Every day', 'day', 1], ['week', 'Every week', 'week', 1], ['week2', 'Every other week', 'week', 2], ['month', 'Every month', 'month', 1], ['month3', 'Every 3 months', 'month', 3], ['year', 'Every year', 'year', 1]]
 const isPreset = (r: Repeat) => (r.repeat_days.length ? undefined : PRESETS.find((p) => p[2] === r.repeat_unit && (!p[2] || p[3] === r.repeat_every)))
 export function RepeatField({ value: r, set, custom, setCustom }: { value: Repeat; set: (r: Repeat) => void; custom: boolean; setCustom: (c: boolean) => void }) {
