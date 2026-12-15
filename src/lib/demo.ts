@@ -4,10 +4,11 @@ import { addDays, todayLocal, weekStart } from './dates.ts'
 import type { Remote } from './store.ts'
 import { type CalEvent, type Rows, type Step, type Task } from './types.ts'
 
+let demoPush: 'on' | 'off' = 'off'
 export function demoRemote(): Remote {
   const h = 'demo-home', A = 'alex', S = 'sam', today = todayLocal(), sun = weekStart(today), none = { repeat_unit: null, repeat_every: 1, repeat_days: [], repeat_until: null }
   const type = (name: string, icon: string, position: number, color: string | null = null) => ({ id: name, household_id: h, name, icon, color, position })
-  const ev = (title: string, starts_on: string, x: Partial<CalEvent>): CalEvent => ({ id: newId(), household_id: h, title, starts_on, ends_on: starts_on, start_time: null, end_time: null, type_id: 'Family', member_ids: [A, S], color: null, icon: null, location: '', notes: '', guests: '', travel_minutes: null, ...none, skipped: [], ...x })
+  const ev = (title: string, starts_on: string, x: Partial<CalEvent>): CalEvent => ({ id: newId(), household_id: h, title, starts_on, ends_on: starts_on, start_time: null, end_time: null, type_id: 'Family', member_ids: [A, S], color: null, icon: null, location: '', notes: '', guests: '', travel_minutes: null, ...none, skipped: [], remind_minutes: x.start_time ? 30 : null, ...x })
   const tk = (title: string, due: string | null, x: Partial<Task>): Task => ({ id: newId(), household_id: h, list_id: 'l1', title, notes: '', due, member_ids: [A], priority: 'medium', ...none, repeat_from: 'due', repeat_anchor: null, event_id: null, event_date: null, done_at: null, done_by: null, ...x })
   const week = { repeat_unit: 'week' as const }, gift = ev('Kids gift exchange', addDays(today, 9), { start_time: '15:00', end_time: '17:00', type_id: 'Social' }), wrap = tk('Wrap presents', addDays(today, 8), { list_id: 'l2', member_ids: [A, S] })
   const step = (title: string, done: boolean, position: number): Step => ({ id: newId(), household_id: h, task_id: wrap.id, title, done, position })
@@ -28,5 +29,9 @@ export function demoRemote(): Remote {
     async fetch(t) { return w.demoOffline ? null : structuredClone(rows[t]) as unknown as Record<string, unknown>[] },
     async send(op) { if (w.demoOffline) return 'retry'; rows = apply(rows, [op]); return 'ok' },
     watch: () => () => {},
+    push: {
+      state: async () => demoPush, enable: async () => { demoPush = 'on'; return 'Reminders are on for this phone' },
+      disable: async () => { demoPush = 'off' }, test: async () => 'Test sent. It should arrive in a few seconds.',
+    },
   }
 }

@@ -101,3 +101,18 @@ test('the backup key is hidden from everyone, and only the server can set the Sh
   await assert.rejects(as(A, `update public.households set google_sheet_id = 'x'`), /permission denied/)
   assert.equal((await as(A, 'select backup_at, backup_problem from public.households')).rows.length, 1)
 })
+
+test('each person sees and changes only their own phones and reminder settings', async () => {
+  const { db, as } = await setup()
+  const [a, b] = (await db.query(`select id from public.members order by display_name`)).rows.map((r) => r.id)
+  await as(A, `insert into public.push_devices (member_id, endpoint, p256dh, auth) values ('${a}', 'https://web.push.apple.com/1', 'k', 'a')`)
+  await assert.rejects(as(A, `insert into public.push_devices (member_id, endpoint, p256dh, auth) values ('${b}', 'https://web.push.apple.com/2', 'k', 'a')`), /row-level security/)
+  await assert.rejects(as(A, `insert into public.push_devices (member_id, endpoint, p256dh, auth) values ('${a}', 'http://evil.test/', 'k', 'a')`), /check constraint/)
+  assert.equal((await as(B, 'select * from public.push_devices')).rows.length, 0)
+  assert.equal((await as(B, 'delete from public.push_devices returning id')).rows.length, 0)
+  assert.equal((await as(A, 'select * from public.push_devices')).rows.length, 1)
+  await assert.rejects(as(A, `update public.push_devices set endpoint = 'https://x.test/'`), /permission denied/)
+  assert.equal((await as(A, `update public.member_prefs set morning_summary = false returning id`)).rows.length, 1)
+  for (const t of ['private.push_keys', 'private.sent_reminders']) await assert.rejects(as(A, `select * from ${t}`), /permission denied/)
+  await assert.rejects(as('', 'select * from public.push_devices', 'anon'), /permission denied/)
+})

@@ -1,12 +1,12 @@
-export type Unit = 'day' | 'week' | 'month' | 'year'
-export type Repeat = { repeat_unit: Unit | null; repeat_every: number; repeat_days: number[]; repeat_until: string | null }
+import type { Repeat, Unit } from '../../supabase/functions/_shared/dates.ts'
+export type { Repeat, Unit }
 export type Household = { id: string; name: string; both_color: string; holidays: string[]; google_calendar_id?: string | null; time_zone?: string | null; google_synced_at?: string | null; google_problem?: string | null; google_sheet_id?: string | null; backup_at?: string | null; backup_problem?: string | null }
 export type Member = { id: string; household_id: string; user_id: string | null; display_name: string; color: string; role: string; created_at?: string }
 export type EventType = { id: string; household_id: string; name: string; icon: string; color: string | null; position: number }
 export type CalEvent = Repeat & {
   id: string; household_id: string; title: string; starts_on: string; ends_on: string; start_time: string | null; end_time: string | null
   type_id: string | null; member_ids: string[]; color: string | null; icon: string | null; location: string; notes: string; guests: string
-  travel_minutes: number | null; skipped: string[]
+  travel_minutes: number | null; skipped: string[]; remind_minutes: number | null
   /** Set only on events added in Google, which the app shows but doesn't change. */
   google_link?: string
 }
@@ -19,7 +19,7 @@ export type Task = Repeat & {
 }
 export type Step = { id: string; household_id: string; task_id: string; title: string; done: boolean; position: number }
 export type Widget = [name: string, size: 1 | 2]
-export type Prefs = { id: string; widgets: Widget[] }
+export type Prefs = { id: string; widgets: Widget[]; event_reminders?: boolean; morning_summary?: boolean }
 
 export type Tables = {
   households: Household; members: Member; member_prefs: Prefs; event_types: EventType

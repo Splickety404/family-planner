@@ -1,4 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { set as change } from '../lib/changes.ts'
+import type { PushState } from '../lib/store.ts'
 import { useApp, type Sheet } from '../ui/app.ts'
 import { Top } from '../ui/bits.tsx'
 import { Icon } from '../ui/Icon.tsx'
@@ -23,6 +25,30 @@ const stamp = (iso: string, today: string) => {
   return (same ? 'at ' : 'on ') + d.toLocaleString('en-US', same ? { hour: 'numeric', minute: '2-digit' } : { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).toLowerCase()
 }
 
+function Reminders() {
+  const a = useApp(), [state, setState] = useState<PushState | null>(null), [busy, setBusy] = useState(false)
+  useEffect(() => { void a.push?.state(a.me.id).then(setState) }, [a.push, a.me.id])
+  const prefs = a.rows.member_prefs.find((p) => p.id === a.me.id)
+  const act = async (work: () => Promise<string | void>) => { setBusy(true); const said = await work(); if (said) a.say(said); setState(await a.push!.state(a.me.id)); setBusy(false) }
+  if (!a.push || !state) return null
+  const text = { unsupported: 'This browser can’t show reminders.', install: 'Open the planner from its Home Screen icon to turn on reminders.', denied: 'Notifications are turned off for the planner. Turn them on in the iPhone’s Settings, under Notifications.', off: 'Reminders are off on this phone.', on: 'Reminders are on for this phone.' }[state]
+  return (
+    <div className="card" style={{ marginTop: 16 }}>
+      <h3 className="row" style={{ gap: 8 }}><Icon name="clock" /> Reminders</h3>
+      <p className="soft" role="status" style={{ margin: '6px 0 12px' }}>{text}</p>
+      {prefs && <div style={{ marginBottom: 10 }}>
+        <label className="cb"><input type="checkbox" checked={prefs.event_reminders !== false} onChange={(e) => a.run([change('member_prefs', prefs.id, { event_reminders: e.target.checked })])} />Event reminders</label>
+        <label className="cb"><input type="checkbox" checked={prefs.morning_summary !== false} onChange={(e) => a.run([change('member_prefs', prefs.id, { morning_summary: e.target.checked })])} />Task summary at 8 am</label>
+      </div>}
+      <div className="row wrap">
+        {state === 'off' && <button className="btn p" disabled={busy} onClick={() => act(() => a.push!.enable(a.me.id))}>Turn on for this phone</button>}
+        {state === 'on' && <><button className="btn" disabled={busy} onClick={() => act(() => a.push!.test())}>Send a test</button>
+          <button className="btn" disabled={busy} onClick={() => act(async () => { await a.push!.disable(); return 'Reminders are off for this phone' })}>Turn off</button></>}
+      </div>
+    </div>
+  )
+}
+
 function Backup() {
   const a = useApp(), h = a.home, [busy, setBusy] = useState(false)
   if (!h.google_sheet_id) return null
@@ -45,6 +71,7 @@ export function More() {
   const rows: [string, string, string, Sheet][] = [['person', 'People', 'Everyone the planner keeps track of', { kind: 'people' }], ['palette', 'Colors and symbols', 'For people and event types', { kind: 'look' }], ['tasks', 'Task lists', 'Add, rename or remove lists', { kind: 'lists' }], ['star', 'Holidays', 'Choose which ones appear', { kind: 'holidays' }]]
   return <><Top title="More" /><div className="tl">
     <div className="card">{rows.map(([icon, name, about, sheet]) => <button className="li" key={name} onClick={() => a.open(sheet)}><Icon name={icon} /><span className="grow"><b>{name}</b><br /><span className="soft sm">{about}</span></span><Icon name="right" /></button>)}</div>
+    <Reminders />
     <Google />
     <Backup />
     <p className="soft" style={{ margin: '22px 0 10px' }}>Signed in as {a.me.display_name}, {a.home.name}</p>

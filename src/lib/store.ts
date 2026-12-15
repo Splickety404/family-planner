@@ -11,7 +11,10 @@ export interface Remote {
   calendar?(now?: boolean): void
   /** Copies everything to the Google Sheet now. Resolves with what happened. */
   backup?(): Promise<string>
+  push?: Push
 }
+export type PushState = 'unsupported' | 'install' | 'denied' | 'off' | 'on'
+export interface Push { state(member: string): Promise<PushState>; enable(member: string): Promise<string>; disable(): Promise<void>; test(): Promise<string> }
 export interface Box { get(k: string): string | null; set(k: string, v: string): void; remove(k: string): void; keys(): string[] }
 export type Snapshot = { rows: Rows; ready: boolean; waiting: number; online: boolean; problem: string }
 

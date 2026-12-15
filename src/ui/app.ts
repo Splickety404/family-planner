@@ -21,6 +21,7 @@ export type AppState = {
   waiting: number
   syncCalendar: () => void
   backupNow: () => Promise<string>
+  push?: import('../lib/store.ts').Push
 }
 export const AppContext = createContext<AppState>(null!)
 export const useApp = () => useContext(AppContext)

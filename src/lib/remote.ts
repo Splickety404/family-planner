@@ -1,11 +1,58 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import type { Remote, Result } from './store.ts'
+import type { Push, Remote, Result } from './store.ts'
 import { TABLES, type Op, type TableName } from './types.ts'
 
 const PAGE = 1000
 const tidy = (r: Record<string, unknown>) => {
   for (const k of ['start_time', 'end_time']) if (typeof r[k] === 'string') r[k] = (r[k] as string).slice(0, 5)
   return r
+}
+
+const fromB64u = (s: string) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))
+const within = <T>(ms: number, p: Promise<T>) => Promise.race([p, new Promise<null>((ok) => setTimeout(() => ok(null), ms))])
+
+/** Turning reminders on and off for this phone. */
+function phonePush(db: SupabaseClient): Push {
+  const registration = () => 'serviceWorker' in navigator ? within(5000, navigator.serviceWorker.ready) : Promise.resolve(null)
+  const save = (member: string, sub: PushSubscription) => {
+    const j = sub.toJSON()
+    return db.from('push_devices').upsert({ member_id: member, endpoint: sub.endpoint, p256dh: j.keys!.p256dh, auth: j.keys!.auth, label: /iPhone/.test(navigator.userAgent) ? 'iPhone' : /iPad/.test(navigator.userAgent) ? 'iPad' : 'Browser' }, { onConflict: 'endpoint', ignoreDuplicates: true })
+  }
+  return {
+    async state(member) {
+      if (!('PushManager' in window) || !('Notification' in window)) {
+        const apple = /iPhone|iPad/.test(navigator.userAgent), installed = matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone
+        return apple && !installed ? 'install' : 'unsupported'
+      }
+      if (Notification.permission === 'denied') return 'denied'
+      const reg = await registration(), sub = await reg?.pushManager.getSubscription()
+      if (!reg) return 'unsupported'
+      if (sub) { void save(member, sub); return 'on' } // puts the phone back on the list if it was dropped
+      return 'off'
+    },
+    async enable(member) {
+      // Asking first keeps this inside the tap, which iPhones require.
+      if (await Notification.requestPermission() !== 'granted') return 'Notifications weren’t allowed. You can allow them in Settings.'
+      const reg = await registration()
+      if (!reg) return 'Reminders aren’t available here.'
+      const { data, error } = await db.functions.invoke('reminders', { body: { action: 'key' } })
+      if (error || !data?.key) return 'Couldn’t reach the reminders. Check your connection and try again.'
+      const sub = await reg.pushManager.getSubscription() ?? await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: fromB64u(data.key) })
+      const saved = await save(member, sub)
+      return saved.error ? 'Couldn’t save this phone. Try again.' : 'Reminders are on for this phone'
+    },
+    async disable() {
+      const sub = await (await registration())?.pushManager.getSubscription()
+      if (!sub) return
+      await within(4000, Promise.resolve(db.from('push_devices').delete().eq('endpoint', sub.endpoint)))
+      await sub.unsubscribe()
+    },
+    async test() {
+      const { data, error } = await db.functions.invoke('reminders', { body: { action: 'test' } })
+      if (error) return 'Couldn’t reach the reminders. Check your connection and try again.'
+      return data?.sent ? 'Test sent. It should arrive in a few seconds.' : 'No phones are set up to receive it yet.'
+    },
+  }
 }
 
 export function supabaseRemote(db: SupabaseClient): Remote {
@@ -15,6 +62,7 @@ export function supabaseRemote(db: SupabaseClient): Remote {
     timer = setTimeout(() => { last = Date.now(); void db.functions.invoke('calendar-sync', { body: {} }).catch(() => {}) }, now ? 0 : 1500)
   }
   return {
+    push: phonePush(db),
     calendar,
     async backup() {
       const { data, error } = await db.functions.invoke('sheet-backup', { body: {} })

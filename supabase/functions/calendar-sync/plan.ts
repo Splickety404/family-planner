@@ -1,5 +1,7 @@
 // Pure rules for copying app events to Google Calendar and reading Google's events back.
 // No network or database here, so it can be tested on its own.
+import { zonedToUtc } from '../_shared/dates.ts'
+export { zonedToUtc }
 
 export type AppEvent = {
   id: string; household_id: string; title: string; starts_on: string; ends_on: string; start_time: string | null; end_time: string | null
@@ -28,20 +30,6 @@ const hm = (t: string) => t.slice(0, 5)
 
 /** Google event ids allow only 0-9 and a-v, which a UUID without dashes already is. */
 export const googleId = (uuid: string) => uuid.replaceAll('-', '').toLowerCase()
-
-/** The UTC moment of a wall-clock time in a time zone. */
-export function zonedToUtc(date: string, time: string, tz: string): Date {
-  const [y, mo, d] = date.split('-').map(Number), [h, mi] = time.split(':').map(Number)
-  const want = Date.UTC(y, mo - 1, d, h, mi)
-  let guess = want
-  for (let i = 0; i < 3; i++) {
-    const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
-      .formatToParts(new Date(guess)).map((x) => [x.type, x.value]))
-    const shown = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute)
-    guess += want - shown
-  }
-  return new Date(guess)
-}
 
 export function recurrence(e: AppEvent, tz: string): string[] {
   if (!e.repeat_unit) return []
@@ -74,6 +62,8 @@ export function toGoogle(e: AppEvent, look: Look, tz: string): GoogleBody {
     start: timed ? time(e.starts_on, e.start_time!) : { date: e.starts_on },
     end: timed ? time(e.ends_on, e.end_time ?? e.start_time!) : { date: addDays(e.ends_on, 1) },
     recurrence: recurrence(e, tz), colorId: COLOR_IDS[colorOf(e, look)] ?? '8',
+    // The app sends its own reminders, so Google shouldn't notify about these as well.
+    reminders: { useDefault: false, overrides: [] },
     extendedProperties: { private: { planner: e.household_id, plannerId: e.id } },
   }
 }

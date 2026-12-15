@@ -3,6 +3,7 @@ import { changeEvent, deleteEvent, newId, put, type Scope } from '../lib/changes
 import { addDays, daysBetween, describeRepeat, fmt, fmtTime, lands, minusMinutes, weekday } from '../lib/dates.ts'
 import type { CalEvent } from '../lib/types.ts'
 import { byPlace, eventColor, eventIcon, names, tint, typeOf, useApp, type Sheet } from './app.ts'
+import { describeRemind } from '../../supabase/functions/reminders/when.ts'
 import { ColorField, Dialog, RepeatField, startsCustom, SymbolField, TaskRow, TimeField, WhoField } from './bits.tsx'
 import { Icon } from './Icon.tsx'
 
@@ -30,7 +31,8 @@ export function EventSheet({ id, date }: { id: string; date: string }) {
       <p>{typeOf(a, e)?.name ?? 'Event'}, {names(a, e.member_ids)}
         {e.location && <><br /><a href={'https://maps.apple.com/?q=' + encodeURIComponent(e.location)} target="_blank" rel="noreferrer">{e.location}</a></>}
         {e.travel_minutes && <><br />{e.travel_minutes} minutes to get there{e.start_time && `, leave by ${fmtTime(minusMinutes(e.start_time, e.travel_minutes))}`}</>}
-        {e.guests && <><br />Guests: {e.guests}</>}</p>
+        {e.guests && <><br />Guests: {e.guests}</>}
+        {e.remind_minutes != null && <><br />Reminder: {describeRemind(e.remind_minutes, !e.start_time, e.travel_minutes).replace(/^./, (c) => c.toLowerCase())}</>}</p>
       {e.notes && <p className="soft" style={{ whiteSpace: 'pre-wrap' }}>{e.notes}</p>}
       <div><h3 style={{ marginBottom: 8 }}>Linked tasks</h3><div className="items">{tasks.map((t) => <TaskRow key={t.id} t={t} showDue />)}{!tasks.length && <p className="soft sm">None yet. Add one to prepare for this event.</p>}</div></div>
       <button className="btn" onClick={() => a.open({ kind: 'taskForm', task: null, start: { event_id: id, event_date: date, due: prep < a.today ? a.today : prep } })}><Icon name="plus" /> Add a linked task</button>
@@ -38,6 +40,14 @@ export function EventSheet({ id, date }: { id: string; date: string }) {
         <button className="btn d" onClick={() => { if (e.repeat_unit) a.open({ kind: 'scope', event: e, date, edited: null }); else { a.run(deleteEvent(a.rows, e, date, 'all'), 'Event deleted'); a.close() } }}>Delete</button></div>
     </Dialog>
   )
+}
+
+function RemindField({ v, set }: { v: CalEvent; set: (m: number | null) => void }) {
+  const allDay = !v.start_time
+  const choices = allDay ? [-480, 360, 1800] : [0, 5, 10, 15, 30, 60, 120, 1440, ...(v.travel_minutes ? [v.travel_minutes] : [])]
+  const list = [...new Set([...choices, ...(v.remind_minutes != null ? [v.remind_minutes] : [])])]
+  return <label>Reminder<select value={v.remind_minutes ?? ''} onChange={(e) => set(e.target.value === '' ? null : +e.target.value)}>
+    <option value="">No reminder</option>{list.map((m) => <option key={m} value={m}>{describeRemind(m, allDay, v.travel_minutes)}</option>)}</select></label>
 }
 
 export function ScopeSheet({ event: e, date, edited }: Extract<Sheet, { kind: 'scope' }>) {
@@ -49,7 +59,7 @@ export function ScopeSheet({ event: e, date, edited }: Extract<Sheet, { kind: 's
 
 const blank = (household_id: string, me: string, date: string, type_id: string | null): CalEvent => ({
   id: '', household_id, title: '', starts_on: date, ends_on: date, start_time: '09:00', end_time: '10:00', type_id, member_ids: [me], color: null, icon: null,
-  location: '', notes: '', guests: '', travel_minutes: null, repeat_unit: null, repeat_every: 1, repeat_days: [], repeat_until: null, skipped: [],
+  location: '', notes: '', guests: '', travel_minutes: null, repeat_unit: null, repeat_every: 1, repeat_days: [], repeat_until: null, skipped: [], remind_minutes: 30,
 })
 
 export function EventForm({ event, date }: { event: CalEvent | null; date: string }) {
@@ -80,7 +90,7 @@ export function EventForm({ event, date }: { event: CalEvent | null; date: strin
     <Dialog title={event ? 'Edit event' : 'New event'}>
       <form className="sh" style={{ padding: 0 }} onSubmit={save} noValidate>
         <label>Title<input value={v.title} maxLength={200} onChange={(e) => set({ title: e.target.value })} autoFocus={!event} /></label>
-        <label className="cb"><input type="checkbox" checked={!v.start_time} onChange={(e) => set(e.target.checked ? { start_time: null, end_time: null } : { start_time: '09:00', end_time: '10:00' })} />All day</label>
+        <label className="cb"><input type="checkbox" checked={!v.start_time} onChange={(e) => set(e.target.checked ? { start_time: null, end_time: null, remind_minutes: v.remind_minutes == null ? null : -480 } : { start_time: '09:00', end_time: '10:00', remind_minutes: v.remind_minutes == null ? null : 30 })} />All day</label>
         <div className="two">
           <label>Starts<input type="date" required value={v.starts_on} onChange={(e) => e.target.value && set({ starts_on: e.target.value, ends_on: addDays(e.target.value, Math.max(0, daysBetween(v.starts_on, v.ends_on))) })} /></label>
           <label>Ends<input type="date" required min={v.starts_on} value={v.ends_on} onChange={(e) => e.target.value && set({ ends_on: e.target.value })} /></label>
@@ -90,6 +100,7 @@ export function EventForm({ event, date }: { event: CalEvent | null; date: strin
             set({ start_time: t, ...(v.end_time && len > 0 && end < 1440 && { end_time: minusMinutes('00:00', -end) }) })
           }} /><TimeField label="End time" value={v.end_time} none="No end time" set={(end_time) => set({ end_time })} /></>}
         </div>
+        <RemindField v={v} set={(remind_minutes) => set({ remind_minutes })} />
         <WhoField value={v.member_ids} set={(member_ids) => set({ member_ids })} />
         <label>Type<select value={v.type_id ?? ''} onChange={(e) => set({ type_id: e.target.value || null })}>{!v.type_id && <option value="">No type</option>}{types.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
         <RepeatField value={v} set={set} custom={custom} setCustom={setCustom} />

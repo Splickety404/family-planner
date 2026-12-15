@@ -36,7 +36,7 @@ function Connected({ db }: { db: SupabaseClient }) {
   }, [db])
   if (user === undefined) return <Plain title="Family planner"><p>Opening…</p></Plain>
   if (!user) return <SignIn db={db} />
-  return <Planner key={user} remote={remote} userId={user} signOut={() => { void db.auth.signOut({ scope: 'local' }).finally(() => { forget(); setUser(null) }) }} />
+  return <Planner key={user} remote={remote} userId={user} signOut={() => { void Promise.resolve(remote.push?.disable()).catch(() => {}).then(() => db.auth.signOut({ scope: 'local' })).finally(() => { forget(); setUser(null) }) }} />
 }
 
 function SignIn({ db }: { db: SupabaseClient }) {

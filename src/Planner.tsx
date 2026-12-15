@@ -38,7 +38,7 @@ export function Planner({ remote, userId, signOut }: { remote: Remote; userId: s
   if (!me || !home) return <Plain title="No household yet"><p>Your sign-in works, but it hasn’t been added to a household.</p><button className="btn" onClick={signOut}>Sign out</button></Plain>
 
   const app: AppState = {
-    rows: withGoogle(snap.rows), syncCalendar: () => remote.calendar?.(true), backupNow: () => remote.backup?.() ?? Promise.resolve('Backups aren’t available here.'), home, me, today, waiting: snap.waiting, signOut,
+    rows: withGoogle(snap.rows), syncCalendar: () => remote.calendar?.(true), push: remote.push, backupNow: () => remote.backup?.() ?? Promise.resolve('Backups aren’t available here.'), home, me, today, waiting: snap.waiting, signOut,
     people: snap.rows.members.filter((m) => m.household_id === home.id).sort((x, y) => (x.created_at ?? '').localeCompare(y.created_at ?? '') || x.display_name.localeCompare(y.display_name)),
     run: (ops, text) => { const back = store.change(ops); if (text) note({ text, back }) },
     say: (text) => note({ text }), open: setSheet, close: () => setSheet(null),
@@ -84,7 +84,7 @@ function AddSheet({ day }: { day: string }) {
 
 const asEvent = (g: GoogleEvent): CalEvent => ({
   ...g, type_id: null, member_ids: [], color: null, icon: 'calendar', guests: '', travel_minutes: null,
-  repeat_unit: null, repeat_every: 1, repeat_days: [], repeat_until: null, skipped: [], google_link: g.link || 'https://calendar.google.com',
+  repeat_unit: null, repeat_every: 1, repeat_days: [], repeat_until: null, skipped: [], remind_minutes: null, google_link: g.link || 'https://calendar.google.com',
 })
 /** Google's events join the app's own, read-only. Kept stable so screens don't redraw for nothing. */
 const merged = new WeakMap<Rows, Rows>()
