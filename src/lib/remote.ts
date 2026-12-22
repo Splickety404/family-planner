@@ -85,6 +85,13 @@ export function supabaseRemote(db: SupabaseClient): Remote {
       if (!error) return 'ok'
       return !status || status >= 500 || [401, 404, 408, 429].includes(status) ? 'retry' : 'refused'
     },
+    async addMany(table, rows) {
+      for (let i = 0; i < rows.length; i += 500) {
+        const { error } = await db.from(table).upsert(rows.slice(i, i + 500), { onConflict: 'id', ignoreDuplicates: true })
+        if (error) return false
+      }
+      return true
+    },
     watch(changed, connected) {
       let channel = db.channel('household')
       for (const table of TABLES) channel = channel.on('postgres_changes', { event: '*', schema: 'public', table }, () => changed(table))

@@ -4,6 +4,7 @@ export const PATHS = {
   'clock': 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',
   'calendar': 'M5 6h14v14H5zM5 10h14M9 3v4M15 3v4',
   'tasks': 'M4 7l2 2 3-4M4 16l2 2 3-4M12 7h8M12 17h8',
+  'budget': 'M4 7h15v12H4zM4 7l11-3v3M15 13h4',
   'more': 'M5 12h.01M12 12h.01M19 12h.01',
   'plus': 'M12 5v14M5 12h14',
   'check': 'M5 12l5 5 9-10',

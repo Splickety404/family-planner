@@ -1,0 +1,125 @@
+// Overflow, carry-over balances and the EveryDollar import. Made-up numbers only.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { addMonths, cents, copyPlan, money, monthView, suggest, typical } from '../src/lib/budget.ts'
+import { importRows, parseCsv, planRows, readFile } from '../src/lib/budgetImport.ts'
+import { apply } from '../src/lib/changes.ts'
+import { Store } from '../src/lib/store.ts'
+import { TABLES } from '../src/lib/types.ts'
+import { A, HELPER, STRANGER, setup } from './helpers.mjs'
+
+const JAN = '2027-01-01', FEB = '2027-02-01', none = Object.fromEntries(TABLES.map((t) => [t, []]))
+let n = 0
+const item = (id, group_id, x = {}) => ({ id, household_id: 'h', group_id, name: id, carries: false, opening: 0, hidden: false, position: 0, ...x })
+const plan = (item_id, amount, month = JAN) => ({ id: 'p' + n++, household_id: 'h', item_id, month, amount })
+const move = (item_id, amount, month = JAN) => ({ id: 'm' + n++, household_id: 'h', item_id, month, amount, made_at: '' })
+const tx = (item_id, amount, x = {}) => ({ id: 't' + n++, household_id: 'h', item_id, month: JAN, date: x.month ?? JAN, merchant: 'Shop', amount, account: '', note: '', transfer: false, split_id: null, source: 'app', ...x })
+const base = (x) => ({ ...none, budget_groups: [{ id: 'in', income: true }, { id: 'out', income: false }], budget_items: [item('pay', 'in'), item('food', 'out'), item('fun', 'out', { carries: true, opening: 1000 }), item('save', 'out', { carries: true })], budget_plans: [plan('pay', 500000), plan('food', 60000), plan('fun', 5000)], ...x })
+const view = (rows, month = JAN, today = '2027-01-15') => monthView(rows, JAN, month, today)
+
+test('Overflow is what the plan leaves, and overspending comes out of it', () => {
+  assert.equal(view(base()).overflow, 435000)
+  assert.equal(view(base({ transactions: [tx('food', -50000)] })).overflow, 435000) // within plan
+  const v = view(base({ transactions: [tx('food', -70000)] }))
+  assert.equal(v.overflow, 425000); assert.equal(v.overspent, 10000)
+  assert.equal(v.lines.find((l) => l.item.id === 'food').planned, 60000) // the plan itself never moves
+  assert.equal(view(base({ transactions: [tx('food', -70000), tx('food', 15000)] })).overflow, 435000) // a refund restores it
+})
+test('income counts as planned until the month ends, then only what arrived', () => {
+  const rows = base({ transactions: [tx('pay', 200000)] })
+  assert.equal(view(rows).stillToCome, 300000); assert.equal(view(rows).overflow, 435000)
+  assert.equal(view(base({ transactions: [tx('pay', 520000)] })).overflow, 455000)
+  // January is over: 2,000 arrived, 50 went to fun, and nothing was spent on food.
+  assert.equal(view(rows, JAN, '2027-02-02').overflow, 195000)
+})
+test('Overflow can go to several categories, and come back', () => {
+  const v = view(base({ budget_moves: [move('save', 400000), move('food', 20000), move('fun', -1000)] }))
+  assert.equal(v.overflow, 16000)
+  assert.equal(v.lines.find((l) => l.item.id === 'fun').left, 5000)
+  assert.equal(v.lines.find((l) => l.item.id === 'save').left, 400000)
+})
+test('carry-over categories bring their balance along, including when overspent', () => {
+  const rows = base({ transactions: [tx('fun', -9000)], budget_moves: [move('save', 100000)], budget_plans: [plan('fun', 5000), plan('fun', 5000, FEB)] })
+  const jan = view(rows), feb = view(rows, FEB)
+  assert.equal(jan.owed, 3000); assert.equal(jan.lines.find((l) => l.item.id === 'fun').left, -3000)
+  assert.equal(feb.lines.find((l) => l.item.id === 'fun').left, 2000)
+  assert.equal(feb.lines.find((l) => l.item.id === 'save').left, 100000)
+  assert.equal(feb.lines.find((l) => l.item.id === 'food').carried, 0)
+})
+test('money is never lost: balances plus Overflow equal what came in minus what went out', () => {
+  const rows = base({ transactions: [tx('pay', 480000), tx('food', -65000), tx('fun', -9000), tx(null, -1234), tx(null, -5000, { transfer: true })], budget_moves: [move('save', 90000)] }), v = view(rows, JAN, '2027-02-02')
+  assert.equal(v.overflow + v.lines.filter((l) => l.item.carries).reduce((s, l) => s + l.left, 0), 1000 + 480000 - 65000 - 9000 - 1234)
+})
+test('transfers are ignored, unsorted purchases still count, and old months are history', () => {
+  assert.equal(view(base({ transactions: [tx(null, -5000, { transfer: true })] })).overflow, 435000)
+  const v = view(base({ transactions: [tx(null, -5000), tx(null, 9999)] }))
+  assert.equal(v.overflow, 430000); assert.equal(v.unsorted.length, 2)
+  const past = view(base({ transactions: [tx('fun', -700, { month: '2026-12-01' }), tx('pay', 1000, { month: '2026-12-01' })] }), '2026-12-01')
+  assert.ok(past.history); assert.equal(past.overflow, 300)
+  assert.equal(view(base({ transactions: [tx('fun', -700, { month: '2026-12-01' })] })).lines.find((l) => l.item.id === 'fun').carried, 1000)
+})
+test('copying a plan fills only what is missing', () => {
+  const rows = base({ budget_plans: [plan('food', 60000), plan('fun', 5000), plan('food', 1, FEB)] }), next = apply(rows, copyPlan(rows, FEB))
+  assert.deepEqual(next.budget_plans.filter((p) => p.month === FEB).map((p) => [p.item_id, p.amount]), [['food', 1], ['fun', 5000]])
+  assert.equal(copyPlan(next, FEB).length, 0)
+})
+test('amounts, months, averages and suggestions', () => {
+  assert.deepEqual(['1,234.5', '$12', '.75', '-3.10', '', 'abc', '1.234', '-0'].map(cents), [123450, 1200, 75, -310, null, null, null, 0])
+  assert.equal(money(-123456), '-$1,234.56'); assert.equal(addMonths('2026-12-01', 1), JAN); assert.equal(addMonths(JAN, -13), '2025-12-01')
+  const at = (month, id, amount) => tx(id, amount, { month, date: month })
+  const rows = base({ transactions: [at('2026-10-01', 'food', -30000), at('2026-11-01', 'food', -60000), at('2026-12-01', 'fun', -9000), at('2026-12-01', 'food', -90000)] })
+  assert.equal(typical(rows, 'food', JAN, '2026-12-22'), 45000) // December isn't finished, so it isn't counted
+  assert.equal(typical(rows, 'food', JAN, '2027-01-02'), 60000); assert.equal(typical(none, 'food', JAN, '2027-01-02'), null)
+  assert.equal(suggest(rows, ' shop '), 'food'); assert.equal(suggest(rows, 'New place'), null)
+})
+
+const FILE = '\uFEFFGroup,Item,Type,Date,Merchant,Account,Amount,Note\r\nFood,Groceries,expense,12/31/2025,"Mart, The ""Big"" One",Card *1,-1,"x\ny"\r\nFood,Groceries,expense,01/05/2026,Mart,Card *1,-10.50,\r\nFood,Groceries,expense,01/05/2026,Mart,Card *1,-10.50,\r\nFun,Trips,fund,01/06/2026,Mart,,-10.50,\r\nIncome,Pay,income,01/02/2026,Work,,"2,000.00",\r\n'
+test('EveryDollar files are read by budget month, and never added twice', () => {
+  assert.equal(parseCsv(FILE)[0].Merchant, 'Mart, The "Big" One')
+  const f = readFile('01-2026-EveryDollar-Transactions.csv', FILE, 'h')
+  assert.deepEqual([...new Set(f.entries.map((e) => e.month))], ['2026-01-01']); assert.equal(f.entries[0].date, '2025-12-31')
+  assert.deepEqual(f.entries.map((e) => e.repeat), [false, false, true, false, false])
+  const made = importRows(none, 'h', f.entries), rows = { ...none, budget_groups: made.groups, budget_items: made.items, transactions: made.transactions }
+  assert.equal(new Set(made.transactions.map((t) => t.id)).size, 5)
+  assert.deepEqual(made.items.map((i) => [i.name, i.carries]), [['Groceries', false], ['Trips', true], ['Pay', false]])
+  assert.equal(made.transactions.at(-1).amount, 200000)
+  const again = importRows(rows, 'h', f.entries)
+  assert.equal(again.transactions.length + again.items.length + again.groups.length, 0)
+  assert.match(readFile('x.csv', 'a,b\n1,2', 'h').problem, /can read/)
+  assert.match(readFile('x.csv', FILE.replace('-10.50', 'oops'), 'h').problem, /Row 3/)
+})
+test('a plan file sets amounts and balances, and points out categories it leaves out', () => {
+  const rows = base({ budget_groups: [{ id: 'g', household_id: 'h', name: 'Food', income: false, position: 0 }], budget_items: [item('gro', 'g', { name: 'Groceries' }), item('old', 'g', { name: 'Old' })], budget_plans: [plan('gro', 1)] })
+  const f = readFile('plan.csv', 'Group,Item,Planned,Carries over,Balance\nfood,groceries,500,no,\nIncome,Pay,4000,no,0\nFood,Treats,20,yes,-12.34', 'h'), p = planRows(rows, 'h', JAN, true, f.plan)
+  assert.deepEqual(p.planned.map((x) => [x.item.id, x.amount]), [['gro', 50000]])
+  assert.deepEqual(p.items.map((i) => [i.name, i.opening, i.carries]), [['Pay', 0, false], ['Treats', -1234, true]])
+  assert.equal(planRows(rows, 'h', FEB, false, f.plan).items[1].opening, 0); assert.ok(!('opening' in planRows(rows, 'h', FEB, false, f.plan).changes[0].row))
+  assert.equal(p.groups[0].income, true); assert.deepEqual(p.extra.map((i) => i.id), ['old'])
+})
+
+test('the budget is closed to helpers and strangers unless an owner allows it', async () => {
+  const { db, as, h } = await setup()
+  await as(A, `insert into public.budget_groups (id, household_id, name) values ('${A}', '${h}', 'Food')`)
+  await as(A, `insert into public.budget_items (id, household_id, group_id, name) values ('${A}', '${h}', '${A}', 'Groceries')`)
+  await as(A, `insert into public.transactions (household_id, item_id, month, date, merchant, amount) values ('${h}', '${A}', '${JAN}', '${JAN}', 'Mart', -1050)`)
+  const id = (await as(A, `insert into public.members (household_id, user_id, display_name) values ('${h}','${HELPER}','Helper') returning id`)).rows[0].id
+  await as(A, `insert into public.member_access values ('${id}','calendar','edit'),('${id}','tasks','edit')`)
+  for (const t of ['budget_groups', 'budget_items', 'budget_months', 'budget_plans', 'budget_moves', 'transactions']) {
+    for (const u of [HELPER, STRANGER]) assert.equal((await as(u, `select * from public.${t}`)).rows.length, 0)
+    await assert.rejects(as('', `select * from public.${t}`, 'anon'), /permission denied/)
+  }
+  await assert.rejects(as(HELPER, `insert into public.transactions (household_id, month, date, merchant, amount) values ('${h}', '${JAN}', '${JAN}', 'X', 1)`), /row-level security/)
+  assert.equal((await as(HELPER, `delete from public.transactions returning id`)).rows.length, 0)
+  assert.equal((await as(HELPER, `update public.households set budget_start = '${JAN}' returning id`)).rows.length, 0)
+  assert.equal((await as(A, `update public.households set budget_start = '${JAN}' returning id`)).rows.length, 1)
+  await assert.rejects(as(A, `insert into public.transactions (household_id, month, date, merchant, amount) values ('${h}', '2027-01-02', '${JAN}', 'X', 1)`), /check constraint/)
+  await db.query(`delete from public.budget_items`)
+  assert.equal((await as(A, 'select item_id from public.transactions')).rows[0].item_id, null) // purchases outlive their category
+})
+test('imported rows fit the real database, even when sent twice', async () => {
+  const { db, as, h } = await setup(), made = importRows(none, h, readFile('01-2026-x.csv', FILE, h).entries)
+  const box = new Map(), sent = async (table, rows) => { for (const r of rows) await as(A, `insert into public.${table} (${Object.keys(r).join()}) values (${Object.values(r).map((v) => v === null ? 'null' : `'${String(v).replace(/'/g, "''")}'`).join()}) on conflict (id) do nothing`); return true }
+  const store = new Store({ fetch: async () => [], send: async () => 'ok', addMany: sent, watch: () => () => {} }, 'u', { get: (k) => box.get(k) ?? null, set: (k, v) => box.set(k, v), remove: (k) => box.delete(k), keys: () => [...box.keys()] })
+  for (let i = 0; i < 2; i++) assert.equal(await store.addMany([['budget_groups', made.groups], ['budget_items', made.items], ['transactions', made.transactions]]), true)
+  assert.equal((await db.query('select count(*)::int n from public.transactions')).rows[0].n, 5)
+})

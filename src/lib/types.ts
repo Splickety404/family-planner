@@ -1,6 +1,6 @@
 import type { Repeat, Unit } from '../../supabase/functions/_shared/dates.ts'
 export type { Repeat, Unit }
-export type Household = { id: string; name: string; both_color: string; holidays: string[]; google_calendar_id?: string | null; time_zone?: string | null; google_synced_at?: string | null; google_problem?: string | null; google_sheet_id?: string | null; backup_at?: string | null; backup_problem?: string | null }
+export type Household = { id: string; name: string; both_color: string; holidays: string[]; google_calendar_id?: string | null; time_zone?: string | null; google_synced_at?: string | null; google_problem?: string | null; google_sheet_id?: string | null; backup_at?: string | null; backup_problem?: string | null; budget_start?: string | null }
 export type Member = { id: string; household_id: string; user_id: string | null; display_name: string; color: string; role: string; created_at?: string }
 export type EventType = { id: string; household_id: string; name: string; icon: string; color: string | null; position: number }
 export type CalEvent = Repeat & {
@@ -18,17 +18,26 @@ export type Task = Repeat & {
   event_id: string | null; event_date: string | null; done_at: string | null; done_by: string | null
 }
 export type Step = { id: string; household_id: string; task_id: string; title: string; done: boolean; position: number }
+/** Budget amounts are whole cents. Months are written as their first day. */
+export type Group = { id: string; household_id: string; name: string; income: boolean; position: number }
+export type Item = { id: string; household_id: string; group_id: string; name: string; carries: boolean; opening: number; hidden: boolean; position: number }
+export type SetMonth = { id: string; household_id: string; month: string }
+export type Plan = { id: string; household_id: string; item_id: string; month: string; amount: number }
+export type Move = { id: string; household_id: string; item_id: string; month: string; amount: number; made_at: string }
+export type Tx = { id: string; household_id: string; item_id: string | null; month: string; date: string; merchant: string; amount: number; account: string; note: string; transfer: boolean; split_id: string | null; source: string }
 export type Widget = [name: string, size: 1 | 2]
 export type Prefs = { id: string; widgets: Widget[]; event_reminders?: boolean; morning_summary?: boolean }
 
 export type Tables = {
   households: Household; members: Member; member_prefs: Prefs; event_types: EventType
   events: CalEvent; google_events: GoogleEvent; task_lists: TaskList; tasks: Task; task_steps: Step
+  budget_groups: Group; budget_items: Item; budget_months: SetMonth; budget_plans: Plan; budget_moves: Move; transactions: Tx
 }
 export type TableName = keyof Tables
 export type Rows = { [K in TableName]: Tables[K][] }
 // Parents come before children so a fresh copy never points at something missing.
-export const TABLES: TableName[] = ['households', 'members', 'member_prefs', 'event_types', 'events', 'google_events', 'task_lists', 'tasks', 'task_steps']
+export const TABLES: TableName[] = ['households', 'members', 'member_prefs', 'event_types', 'events', 'google_events', 'task_lists', 'tasks', 'task_steps',
+  'budget_groups', 'budget_items', 'budget_months', 'budget_plans', 'budget_moves', 'transactions']
 
 type Row = Record<string, unknown>
 export type Op = { table: TableName; kind: 'insert' | 'update' | 'delete'; id: string; row?: Row }

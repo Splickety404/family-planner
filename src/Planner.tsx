@@ -1,19 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { monthOf } from './lib/budget.ts'
 import { todayLocal } from './lib/dates.ts'
 import { Store, type Remote } from './lib/store.ts'
 import type { CalEvent, GoogleEvent, Op, Rows } from './lib/types.ts'
 import { AppContext, type AppState, type Sheet } from './ui/app.ts'
 import { Dialog } from './ui/bits.tsx'
+import { BudgetItemForm, GroupForm, ImportSheet, ItemSheet, OverflowSheet, TxForm } from './ui/budget.tsx'
 import { EventForm, EventSheet, ScopeSheet } from './ui/events.tsx'
 import { Icon } from './ui/Icon.tsx'
 import { HolidaySheet, ListsSheet, LookSheet, PeopleSheet, TypeForm } from './ui/settings.tsx'
 import { TaskForm, TaskSheet } from './ui/tasks.tsx'
+import { Budget } from './views/Budget.tsx'
 import { Calendar, type CalView } from './views/Calendar.tsx'
 import { Home } from './views/Home.tsx'
 import { More } from './views/More.tsx'
 import { Tasks } from './views/Tasks.tsx'
 
-const TABS = [['home', 'Home'], ['calendar', 'Calendar'], ['tasks', 'Tasks'], ['more', 'More']] as const
+const TABS = [['home', 'Home'], ['calendar', 'Calendar'], ['tasks', 'Tasks'], ['budget', 'Budget'], ['more', 'More']] as const
 const hash = () => { const h = location.hash.slice(1); return TABS.some(([k]) => k === h) ? h : 'home' }
 
 function useToday() {
@@ -27,7 +30,7 @@ export function Planner({ remote, userId, signOut }: { remote: Remote; userId: s
   useEffect(() => { store.start(); const f = () => store.refreshQueue(), g = () => store.lostConnection(); addEventListener('storage', f); addEventListener('offline', g); return () => { store.stop(); removeEventListener('storage', f); removeEventListener('offline', g) } }, [store])
   const snap = useSyncExternalStore(store.subscribe, store.get), today = useToday()
   const [tab, setTab] = useState(hash), [sheet, setSheet] = useState<Sheet | null>(null), [toast, setToast] = useState<{ text: string; back?: Op[] } | null>(null)
-  const [view, setView] = useState<CalView>('month'), [day, setDay] = useState(today), [list, setList] = useState('')
+  const [view, setView] = useState<CalView>('month'), [day, setDay] = useState(today), [list, setList] = useState(''), [month, setMonth] = useState<string | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => { const f = () => { setTab(hash()); setSheet(null); scrollTo({ top: 0, behavior: 'instant' }) }; addEventListener('hashchange', f); return () => removeEventListener('hashchange', f) }, [])
   const note = useCallback((t: { text: string; back?: Op[] }) => { setToast(t); clearTimeout(timer.current); timer.current = setTimeout(() => setToast(null), 6000) }, [])
@@ -37,21 +40,23 @@ export function Planner({ remote, userId, signOut }: { remote: Remote; userId: s
   if (!snap.ready) return <Plain title="Family planner">{snap.online ? <p>Opening…</p> : <><p>Can’t reach your household right now. This page will keep trying.</p><button className="btn" onClick={() => void store.sync()}>Try again</button><button className="btn" onClick={signOut}>Sign out</button></>}</Plain>
   if (!me || !home) return <Plain title="No household yet"><p>Your sign-in works, but it hasn’t been added to a household.</p><button className="btn" onClick={signOut}>Sign out</button></Plain>
 
+  // Helpers don't see the tab. The database refuses them either way.
+  const owner = me.role === 'owner', tabs = TABS.filter(([k]) => k !== 'budget' || owner), budgetMonth = month ?? [monthOf(today), home.budget_start ?? ''].sort()[1]
   const app: AppState = {
     rows: withGoogle(snap.rows), syncCalendar: () => remote.calendar?.(true), push: remote.push, backupNow: () => remote.backup?.() ?? Promise.resolve('Backups aren’t available here.'), home, me, today, waiting: snap.waiting, signOut,
     people: snap.rows.members.filter((m) => m.household_id === home.id).sort((x, y) => (x.created_at ?? '').localeCompare(y.created_at ?? '') || x.display_name.localeCompare(y.display_name)),
     run: (ops, text) => { const back = store.change(ops); if (text) note({ text, back }) },
-    say: (text) => note({ text }), open: setSheet, close: () => setSheet(null),
+    say: (text) => note({ text }), addMany: (b) => store.addMany(b), open: setSheet, close: () => setSheet(null),
   }
-  const add = () => setSheet(tab === 'tasks' ? { kind: 'taskForm', task: null, start: taskStart() } : { kind: 'add' })
+  const add = () => setSheet(tab === 'tasks' ? { kind: 'taskForm', task: null, start: taskStart() } : tab === 'budget' ? { kind: 'tx', tx: null, month: budgetMonth } : { kind: 'add' })
   const taskStart = () => ({ ...(snap.rows.task_lists.some((l) => l.id === list) && { list_id: list }), ...(app.people.some((p) => p.id === list) && { member_ids: [list] }) })
   const on = tab === 'calendar' ? day : today
   return (
     <AppContext value={app}>
-      <nav id="nav" aria-label="Main"><span className="side brand"><Icon name="house" /> Family planner</span>{TABS.map(([k, name]) => <button key={k} aria-current={tab === k ? 'page' : undefined} onClick={() => { location.hash = k }}><Icon name={k === 'home' ? 'home' : k} /><span>{name}</span></button>)}</nav>
+      <nav id="nav" aria-label="Main" style={{ '--tabs': tabs.length } as React.CSSProperties}><span className="side brand"><Icon name="house" /> Family planner</span>{tabs.map(([k, name]) => <button key={k} aria-current={tab === k ? 'page' : undefined} onClick={() => { location.hash = k }}><Icon name={k === 'home' ? 'home' : k} /><span>{name}</span></button>)}</nav>
       <main>
         {(!snap.online || snap.waiting > 2) && <div className="status" role="status">{snap.online ? 'Saving…' : 'Offline. '}{!snap.online && (snap.waiting ? `${snap.waiting} ${snap.waiting === 1 ? 'change' : 'changes'} will save when you’re back.` : 'Showing your last saved copy.')}</div>}
-        {tab === 'home' ? <Home /> : tab === 'calendar' ? <Calendar view={view} setView={setView} day={day} setDay={setDay} /> : tab === 'tasks' ? <Tasks list={list} setList={setList} /> : <More />}
+        {tab === 'home' ? <Home /> : tab === 'calendar' ? <Calendar view={view} setView={setView} day={day} setDay={setDay} /> : tab === 'tasks' ? <Tasks list={list} setList={setList} /> : tab === 'budget' && owner ? <Budget month={budgetMonth} setMonth={setMonth} /> : <More />}
       </main>
       {tab !== 'more' && <button id="add" onClick={add}><Icon name="plus" />Add</button>}
       {sheet && <SheetView key={JSON.stringify([sheet.kind, 'id' in sheet && sheet.id])} sheet={sheet} day={on} />}
@@ -73,13 +78,20 @@ function SheetView({ sheet: s, day }: { sheet: Sheet; day: string }) {
     case 'scope': return <ScopeSheet {...s} />
     case 'task': return <TaskSheet id={s.id} message={s.message} />
     case 'taskForm': return <TaskForm task={s.task} start={s.start} />
+    case 'budget': return <ItemSheet id={s.id} month={s.month} />
+    case 'budgetItem': return <BudgetItemForm id={s.id} group={s.group} />
+    case 'budgetGroup': return <GroupForm id={s.id} />
+    case 'overflow': return <OverflowSheet month={s.month} />
+    case 'tx': return <TxForm tx={s.tx} month={s.month} item={s.item} />
+    case 'import': return <ImportSheet month={s.month} />
   }
 }
 
 function AddSheet({ day }: { day: string }) {
   return <AppContext.Consumer>{(a) => <Dialog title="Add"><div className="two">
     <button className="tile" onClick={() => a.open({ kind: 'eventForm', event: null, date: day })}><Icon name="calendar" />Event</button>
-    <button className="tile" onClick={() => a.open({ kind: 'taskForm', task: null, start: { due: day } })}><Icon name="tasks" />Task</button></div></Dialog>}</AppContext.Consumer>
+    <button className="tile" onClick={() => a.open({ kind: 'taskForm', task: null, start: { due: day } })}><Icon name="tasks" />Task</button>
+    {a.me.role === 'owner' && <button className="tile" onClick={() => a.open({ kind: 'tx', tx: null, month: monthOf(a.today) })}><Icon name="budget" />Transaction</button>}</div></Dialog>}</AppContext.Consumer>
 }
 
 const asEvent = (g: GoogleEvent): CalEvent => ({

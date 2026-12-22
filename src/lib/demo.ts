@@ -1,8 +1,9 @@
 // Made-up household for development only: open the local app with ?demo
-import { apply, newId } from './changes.ts'
+import { addMonths, monthOf } from './budget.ts'
+import { apply, newId, put } from './changes.ts'
 import { addDays, todayLocal, weekStart } from './dates.ts'
 import type { Remote } from './store.ts'
-import { type CalEvent, type Rows, type Step, type Task } from './types.ts'
+import type { CalEvent, Item, Rows, Step, Task, Tx } from './types.ts'
 
 let demoPush: 'on' | 'off' = 'off'
 export function demoRemote(): Remote {
@@ -12,8 +13,12 @@ export function demoRemote(): Remote {
   const tk = (title: string, due: string | null, x: Partial<Task>): Task => ({ id: newId(), household_id: h, list_id: 'l1', title, notes: '', due, member_ids: [A], priority: 'medium', ...none, repeat_from: 'due', repeat_anchor: null, event_id: null, event_date: null, done_at: null, done_by: null, ...x })
   const week = { repeat_unit: 'week' as const }, gift = ev('Kids gift exchange', addDays(today, 9), { start_time: '15:00', end_time: '17:00', type_id: 'Social' }), wrap = tk('Wrap presents', addDays(today, 8), { list_id: 'l2', member_ids: [A, S] })
   const step = (title: string, done: boolean, position: number): Step => ({ id: newId(), household_id: h, task_id: wrap.id, title, done, position })
+  const m = monthOf(today), last = addMonths(m, -1), g = (id: string, position: number, income = false) => ({ id, household_id: h, name: id, income, position })
+  const it = (id: string, group_id: string, position: number, x: Partial<Item> = {}): Item => ({ id, household_id: h, group_id, name: id, carries: false, opening: 0, hidden: false, position, ...x })
+  const pl = (item_id: string, amount: number) => [last, m].map((month) => ({ id: newId(), household_id: h, item_id, month, amount }))
+  const buy = (merchant: string, item_id: string | null, amount: number, month = m, x: Partial<Tx> = {}): Tx => ({ id: newId(), household_id: h, item_id, month, date: month, merchant, amount, account: 'Everyday Card', note: '', transfer: false, split_id: null, source: 'app', ...x })
   let rows: Rows = {
-    households: [{ id: h, name: 'Sample household', both_color: 'gold', holidays: ['christmaseve', 'christmas', 'newyear', 'thanksgiving'], google_calendar_id: 'demo', time_zone: 'America/Chicago', google_synced_at: new Date().toISOString(), google_problem: null, google_sheet_id: 'demo', backup_at: null, backup_problem: null }],
+    households: [{ id: h, name: 'Sample household', both_color: 'gold', holidays: ['christmaseve', 'christmas', 'newyear', 'thanksgiving'], google_calendar_id: 'demo', time_zone: 'America/Chicago', google_synced_at: new Date().toISOString(), google_problem: null, google_sheet_id: 'demo', backup_at: null, backup_problem: null, budget_start: last }],
     members: [{ id: A, household_id: h, user_id: 'demo-alex', display_name: 'Alex', color: 'sage', role: 'owner', created_at: '1' }, { id: S, household_id: h, user_id: 'demo-sam', display_name: 'Sam', color: 'blush', role: 'owner', created_at: '2' }],
     member_prefs: [{ id: A, widgets: [['next', 1], ['today', 1], ['soon', 2]] }],
     event_types: [type('Family', 'house', 0), type('School', 'school', 1), type('Work', 'briefcase', 2), type('Social', 'gift', 3), type('Pets', 'paw', 4, 'ginger')],
@@ -22,12 +27,19 @@ export function demoRemote(): Remote {
     google_events: [{ id: 'g1', household_id: h, title: 'Dentist (added in Google)', starts_on: addDays(today, 2), ends_on: addDays(today, 2), start_time: '14:00', end_time: '14:45', location: '', notes: 'Cleaning', link: 'https://calendar.google.com' }],
     task_lists: [{ id: 'l1', household_id: h, name: 'Household', position: 0 }, { id: 'l2', household_id: h, name: 'Christmas To-Do', position: 1 }],
     tasks: [tk('Return library books', addDays(today, -2), { member_ids: [S] }), tk('Take out trash', today, { member_ids: [S], priority: 'high', ...week }), tk('Vacuum floors', today, { ...week, repeat_from: 'done' }), tk('Buy gift for the exchange', addDays(today, 6), { event_id: gift.id, event_date: gift.starts_on, list_id: 'l2' }), tk('Patch the hallway wall', null, { priority: 'low' }), wrap],
+    budget_groups: [g('Income', 0, true), g('Food', 1), g('Household', 2), g('Savings', 3)],
+    budget_items: [it('Alex pay', 'Income', 0), it('Sam pay', 'Income', 1), it('Groceries', 'Food', 0), it('Takeout', 'Food', 1), it('Mortgage', 'Household', 0), it('Gas', 'Household', 1), it('Emergency fund', 'Savings', 0, { carries: true, opening: 250000 }), it('Gifts', 'Savings', 1, { carries: true, opening: 4000 })],
+    budget_months: [{ id: 'sm', household_id: h, month: last }, { id: 'sm2', household_id: h, month: m }],
+    budget_plans: [...pl('Alex pay', 320000), ...pl('Sam pay', 280000), ...pl('Groceries', 70000), ...pl('Takeout', 15000), ...pl('Mortgage', 180000), ...pl('Gas', 20000), ...pl('Emergency fund', 50000), ...pl('Gifts', 10000)],
+    budget_moves: [{ id: newId(), household_id: h, item_id: 'Emergency fund', month: last, amount: 200000, made_at: last }],
+    transactions: [buy('Work', 'Alex pay', 320000, last), buy('Clinic', 'Sam pay', 280000, last), buy('Corner Market', 'Groceries', -64000, last), buy('Home Bank', 'Mortgage', -180000, last), buy('Work', 'Alex pay', 160000), buy('Clinic', 'Sam pay', 280000), buy('Home Bank', 'Mortgage', -180000), buy('Corner Market', 'Groceries', -41250), buy('Corner Market', 'Groceries', -12000), buy('Noodle House', 'Takeout', -18940), buy('Toy Shop', 'Gifts', -31000), buy('Fuel Stop', 'Gas', -9600), buy('Hardware Store', null, -4275), buy('Card payment', null, -50000, m, { transfer: true })],
     task_steps: [step('Buy tape and paper', true, 0), step('Wrap the kids’ gifts', false, 1), step('Wrap family gifts', false, 2)],
   }
   const w = window as unknown as { demoOffline?: boolean }
   return {
     async fetch(t) { return w.demoOffline ? null : structuredClone(rows[t]) as unknown as Record<string, unknown>[] },
     async send(op) { if (w.demoOffline) return 'retry'; rows = apply(rows, [op]); return 'ok' },
+    async addMany(t, list) { if (w.demoOffline) return false; rows = apply(rows, (list as { id: string }[]).map((r) => put(t, r))); return true },
     watch: () => () => {},
     push: {
       state: async () => demoPush, enable: async () => { demoPush = 'on'; return 'Reminders are on for this phone' },

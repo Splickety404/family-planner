@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { money, monthOf, monthView } from '../lib/budget.ts'
 import { set as change } from '../lib/changes.ts'
 import { addDays, eventsOn, fmt, shortDate, weekStart } from '../lib/dates.ts'
 import { holidaysOn } from '../lib/holidays.ts'
@@ -24,6 +25,11 @@ const WIDGETS: Record<string, { name: string; to: string; body: (a: AppState, si
   soon: { name: 'Tasks coming up', to: 'tasks', body: (a, size) => {
     const t = a.rows.tasks.filter((t) => !t.done_at && t.due && t.due > a.today).sort((x, y) => x.due!.localeCompare(y.due!)).slice(0, size === 1 ? 2 : 3)
     return t.length ? t.map((t) => <p key={t.id} style={{ fontSize: 15, lineHeight: 1.25 }}>{t.title} <span className="soft">{shortDate(t.due!, a.today)}</span></p>) : <p className="soft">Nothing due soon.</p>
+  } },
+  overflow: { name: 'Overflow', to: 'budget', body: (a) => {
+    if (a.me.role !== 'owner' || !a.home.budget_start) return <p className="soft">Set up the budget first.</p>
+    const month = [monthOf(a.today), a.home.budget_start].sort()[1], v = monthView(a.rows, a.home.budget_start, month, a.today), n = v.lines.filter((l) => l.left < 0).length
+    return <><p className={'big num' + (v.overflow < 0 ? ' red' : '')}>{money(v.overflow)}</p><p className="soft">{n ? `${n} ${n === 1 ? 'category' : 'categories'} over` : 'Nothing over plan'}</p></>
   } },
   mine: { name: 'My tasks', to: 'tasks', body: (a) => {
     const t = a.rows.tasks.filter((t) => !t.done_at && t.member_ids.includes(a.me.id)), late = t.filter((t) => t.due && t.due < a.today).length
@@ -61,7 +67,7 @@ export function Home() {
           <button className="btn sm" style={{ padding: '0 12px' }} onClick={() => save(widgets.map((w, j) => j === i ? [w[0], size === 1 ? 2 : 1] : w))}>{size === 1 ? 'Wider' : 'Smaller'}</button></div></>
           : <><button className="wh" onClick={() => { location.hash = WIDGETS[n].to }}>{WIDGETS[n].name}<Icon name="right" /></button>{WIDGETS[n].body(a, size)}</>}
       </div>))}</div>
-    {edit && <div className="row wrap" style={{ marginTop: 12 }}>{Object.keys(WIDGETS).filter((n) => !widgets.some((w) => w[0] === n)).map((n) => <button className="chip" key={n} onClick={() => save([...widgets, [n, 1]])}><Icon name="plus" /> {WIDGETS[n].name}</button>)}</div>}
+    {edit && <div className="row wrap" style={{ marginTop: 12 }}>{Object.keys(WIDGETS).filter((n) => (n !== 'overflow' || a.me.role === 'owner') && !widgets.some((w) => w[0] === n)).map((n) => <button className="chip" key={n} onClick={() => save([...widgets, [n, 1]])}><Icon name="plus" /> {WIDGETS[n].name}</button>)}</div>}
     <div className="row sp" style={{ marginTop: widgets.length ? 14 : 30 }}>
       <button className="ib" aria-label="Previous week" onClick={() => setWeek(addDays(week, -7))}><Icon name="left" /></button>
       <div style={{ textAlign: 'center' }}><h2>{fmt(days[0], { month: 'short', day: 'numeric' })} to {fmt(days[6], { month: 'short', day: 'numeric' })}</h2>{week === weekStart(today) ? <span className="sm soft">This week</span> : <button className="sm" style={{ textDecoration: 'underline', minHeight: 44 }} onClick={() => setWeek(weekStart(today))}>Back to this week</button>}</div>

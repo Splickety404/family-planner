@@ -60,7 +60,7 @@ test('calendar and tasks follow the section rules, and starting data is added on
   }
   // Every table the app shows gets live updates between phones; the private sync record does not.
   assert.deepEqual((await db.query(`select tablename from pg_publication_tables where pubname='supabase_realtime' order by 1`)).rows.map((r) => r.tablename),
-    ['event_types', 'events', 'google_events', 'households', 'member_prefs', 'members', 'task_lists', 'task_steps', 'tasks'])
+    ['budget_groups', 'budget_items', 'budget_months', 'budget_moves', 'budget_plans', 'event_types', 'events', 'google_events', 'households', 'member_prefs', 'members', 'task_lists', 'task_steps', 'tasks', 'transactions'])
 })
 
 test('each person can only see and change their own Home layout', async () => {

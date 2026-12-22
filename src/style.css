@@ -11,7 +11,7 @@ svg.i{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-widt
 .soft{color:var(--soft)}.sm{font-size:14px}.row{display:flex;align-items:center;gap:10px}.sp{justify-content:space-between}.wrap{flex-wrap:wrap}.grow{flex:1}
 .num{font-variant-numeric:tabular-nums}
 /* shell */
-#nav{position:fixed;inset:auto 0 0;z-index:5;background:var(--card);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:6px 4px max(8px,env(safe-area-inset-bottom,0px))}
+#nav{position:fixed;inset:auto 0 0;z-index:5;background:var(--card);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(var(--tabs,5),minmax(0,1fr));padding:6px 4px max(8px,env(safe-area-inset-bottom,0px))}
 #nav button{min-height:50px;display:grid;justify-items:center;align-content:center;gap:2px;font-size:13px;font-weight:500;color:var(--soft);border-radius:14px}
 #nav button[aria-current]{color:var(--sage);font-weight:700}
 #nav .side{display:none}
@@ -118,3 +118,8 @@ textarea{resize:vertical}.error{color:#954840;font-weight:600}
 .plain{max-width:420px;margin:auto;padding:max(64px,calc(env(safe-area-inset-top) + 24px)) 20px 32px;display:grid;gap:16px}.plain form{display:grid;gap:14px}
 a{color:var(--sage)}a.btn{color:inherit;text-decoration:none}
 @media(min-width:980px){.status{margin:0 -32px}}
+.zero{background:var(--sage2);border-radius:22px;padding:18px 20px}.zero.off{background:var(--blush2)}.zero .amount{font:600 44px/1.05 var(--head)}.zero>p{margin-top:8px}
+.sums{display:grid;grid-template-columns:1fr auto;gap:4px 16px;margin:0}.sums dd{margin:0;text-align:right}
+.bgrid{display:grid;gap:14px;align-items:start}.cat{display:block;width:100%;padding:10px 0;border-top:1px solid var(--line);min-height:52px}.cat .row span{overflow-wrap:anywhere}.cat b{flex:none}.gname{min-height:44px;flex:1}
+summary{min-height:44px;display:list-item;padding:10px 0;font-weight:600;cursor:pointer}
+@media(min-width:760px){.bgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(min-width:1240px){.bgrid{grid-template-columns:repeat(3,minmax(0,1fr))}}

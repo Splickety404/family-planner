@@ -6,6 +6,8 @@ export type Result = 'ok' | 'retry' | 'refused'
 export interface Remote {
   fetch(table: TableName): Promise<Record<string, unknown>[] | null> // null = could not reach it
   send(op: Op): Promise<Result>
+  /** Adds many rows at once, leaving any that are already there. False = not all were saved. */
+  addMany(table: TableName, rows: object[]): Promise<boolean>
   watch(changed: (table: TableName) => void, connected: () => void): () => void
   /** Asks the server to copy events to Google Calendar. */
   calendar?(now?: boolean): void
@@ -71,6 +73,17 @@ export class Store {
     this.update()
     void this.flush()
     return back
+  }
+
+  /** For imports, which are too big for the waiting list. Needs a connection; safe to repeat if it stops partway. */
+  async addMany(batches: [TableName, object[]][]): Promise<boolean> {
+    await this.flush()
+    if (this.queue().length) return false
+    let ok = true
+    for (const [table, rows] of batches) if (ok && rows.length) ok = await this.remote.addMany(table, rows)
+    this.sent++
+    await this.sync()
+    return ok
   }
 
   /** Another tab changed the waiting list. */

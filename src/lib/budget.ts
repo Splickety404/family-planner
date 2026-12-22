@@ -1,0 +1,107 @@
+// The budget's arithmetic. All amounts are whole cents; months are written as their first day.
+import { idFrom, put, set } from './changes.ts'
+import type { Item, Op, Plan, Rows, Tx } from './types.ts'
+
+export const monthOf = (day: string) => day.slice(0, 7) + '-01'
+export const addMonths = (month: string, n: number) => {
+  const at = +month.slice(0, 4) * 12 + +month.slice(5, 7) - 1 + n
+  return `${Math.floor(at / 12)}-${String((at % 12) + 1).padStart(2, '0')}-01`
+}
+export const money = (cents: number) => (cents < 0 ? '-' : '') + '$' + (Math.abs(cents) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+/** "1,234.5" becomes 123450. Null when it isn't an amount. */
+export const cents = (text: string): number | null => {
+  const m = /^(-?)\$?(\d{1,7})?(?:\.(\d{0,2}))?$/.exec(text.trim().replace(/,/g, ''))
+  if (!m || (!m[2] && !m[3])) return null
+  return (m[1] ? -1 : 1) * (+(m[2] ?? 0) * 100 + +(m[3] ?? '').padEnd(2, '0')) + 0
+}
+
+export type Line = {
+  item: Item; planned: number; moved: number
+  /** Brought in from earlier months. Only categories that carry over have this. */
+  carried: number
+  spent: number; left: number
+}
+export type IncomeLine = { item: Item; planned: number; received: number }
+export type MonthView = {
+  month: string; history: boolean; over: boolean; set: boolean
+  income: IncomeLine[]; lines: Line[]
+  planned: number; spent: number; received: number; expected: number; stillToCome: number
+  /** Overspending in ordinary categories, which comes out of Overflow. */
+  overspent: number
+  /** Overspending in carry-over categories, which waits for next month unless Overflow covers it. */
+  owed: number
+  unsorted: Tx[]; overflow: number
+}
+
+const add = (map: Map<string, number>, key: string, n: number) => map.set(key, (map.get(key) ?? 0) + n)
+
+/**
+ * Overflow = income - plans - Overflow already given out - overspending.
+ * While a month is running, planned income counts before it arrives. Once it ends, only what
+ * arrived counts, and whatever ordinary categories didn't spend comes back.
+ */
+export function monthView(rows: Rows, start: string | null | undefined, month: string, today: string): MonthView {
+  const history = !start || month < start, over = month < monthOf(today)
+  const planned = new Map<string, number>(), moved = new Map<string, number>(), net = new Map<string, number>(), before = new Map<string, number>()
+  const tally = (now: Map<string, number>, id: string, m: string, n: number) => {
+    if (m === month) add(now, id, n)
+    if (!history && m >= start! && m < month) add(before, id, n)
+  }
+  for (const p of rows.budget_plans) tally(planned, p.item_id, p.month, p.amount)
+  for (const p of rows.budget_moves) tally(moved, p.item_id, p.month, p.amount)
+  for (const t of rows.transactions) if (!t.transfer && t.item_id) tally(net, t.item_id, t.month, t.amount)
+  const unsorted = rows.transactions.filter((t) => t.month === month && !t.transfer && !t.item_id)
+
+  const isIncome = new Set(rows.budget_groups.filter((g) => g.income).map((g) => g.id)), income: IncomeLine[] = [], lines: Line[] = []
+  for (const item of rows.budget_items) {
+    const p = planned.get(item.id) ?? 0, n = net.get(item.id) ?? 0
+    if (isIncome.has(item.group_id)) { income.push({ item, planned: p, received: n }); continue }
+    const mv = moved.get(item.id) ?? 0, carried = item.carries && !history ? item.opening + (before.get(item.id) ?? 0) : 0
+    lines.push({ item, planned: p, moved: mv, carried, spent: 0 - n, left: carried + p + mv + n })
+  }
+  const sum = <T>(list: T[], f: (x: T) => number) => list.reduce((s, x) => s + f(x), 0)
+  const plain = lines.filter((l) => !l.item.carries), received = sum(income, (i) => i.received)
+  const expected = over ? received : sum(income, (i) => Math.max(i.planned, i.received))
+  const overspent = sum(plain, (l) => Math.max(0, -l.left)), unspent = over ? sum(plain, (l) => Math.max(0, l.left)) : 0
+  const total = sum(lines, (l) => l.planned), given = sum(lines, (l) => l.moved)
+  // Purchases waiting for a category are already gone. Money in might be planned income, so it waits.
+  const waiting = sum(unsorted, (t) => Math.min(0, t.amount))
+  return {
+    month, history, over, set: rows.budget_months.some((m) => m.month === month), income, lines, planned: total, received, expected, stillToCome: expected - received,
+    spent: sum(lines, (l) => l.spent) - waiting, overspent, owed: sum(lines.filter((l) => l.item.carries), (l) => Math.max(0, -l.left)), unsorted,
+    overflow: history ? received - sum(lines, (l) => l.spent) + waiting : expected - total - given - overspent + unspent + waiting,
+  }
+}
+
+const planId = (item: string, month: string) => idFrom(item + month)
+export function planOp(rows: Rows, item: Item, month: string, amount: number): Op {
+  const old = rows.budget_plans.find((p) => p.item_id === item.id && p.month === month)
+  return old ? set('budget_plans', old.id, { amount }) : put('budget_plans', { id: planId(item.id, month), household_id: item.household_id, item_id: item.id, month, amount } satisfies Plan)
+}
+
+/** Fills categories that have no plan yet this month from the month before. */
+export const copyPlan = (rows: Rows, month: string): Op[] => {
+  const last = addMonths(month, -1), done = new Set(rows.budget_plans.filter((p) => p.month === month).map((p) => p.item_id))
+  return rows.budget_plans.filter((p) => p.month === last && p.amount && !done.has(p.item_id)).flatMap((p) => {
+    const item = rows.budget_items.find((i) => i.id === p.item_id)
+    return item && !item.hidden ? [planOp(rows, item, month, p.amount)] : []
+  })
+}
+
+/** Average a month over the last few full months, or null without any history. */
+export function typical(rows: Rows, item: string, month: string, today: string, months = 3): number | null {
+  const end = [month, monthOf(today)].sort()[0], from = addMonths(end, -months), seen = new Set<string>()
+  let total = 0
+  for (const t of rows.transactions) if (t.month >= from && t.month < end && !t.transfer) { seen.add(t.month); if (t.item_id === item) total += t.amount }
+  return seen.size ? Math.round(Math.abs(total) / seen.size) : null
+}
+
+export const merchantKey = (m: string) => m.trim().toLowerCase().replace(/\s+/g, ' ')
+/** The category this merchant went to most often lately, from its last ten purchases. */
+export function suggest(rows: Rows, merchant: string): string | null {
+  const key = merchantKey(merchant), open = new Set(rows.budget_items.filter((i) => !i.hidden).map((i) => i.id)), count = new Map<string, number>()
+  if (!key) return null
+  const past = rows.transactions.filter((t) => t.item_id && open.has(t.item_id) && merchantKey(t.merchant) === key).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 10)
+  for (const t of past) add(count, t.item_id!, 1)
+  return [...count].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null
+}

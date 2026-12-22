@@ -1,7 +1,7 @@
 // Nightly Sheet backup: what each tab contains.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { missingTabs, repeats, tabs, TITLES } from '../supabase/functions/sheet-backup/tabs.ts'
+import { missingTabs, moreRows, repeats, tabs, TITLES } from '../supabase/functions/sheet-backup/tabs.ts'
 
 const data = {
   household: { name: 'Home' },
@@ -13,6 +13,9 @@ const data = {
     { id: 'y', title: 'Old', list_id: 'l', due: null, member_ids: ['gone'], priority: 'low', repeat_unit: null, repeat_every: 1, repeat_days: [], done_at: '2026-12-10', done_by: 'a', event_id: null, notes: '' }],
   task_steps: [{ id: 's', task_id: 'x', title: 'Bins out', done: true, position: 0 }],
   google_events: [],
+  budget_groups: [{ id: 'g', name: 'Food' }], budget_items: [{ id: 'i', group_id: 'g', name: 'Groceries', carries: true, opening: -550, hidden: false, position: 0 }],
+  budget_plans: [{ item_id: 'i', month: '2027-01-01', amount: 60000 }], budget_moves: [{ item_id: 'i', month: '2027-01-01', amount: 2500 }],
+  transactions: [{ id: 't', item_id: null, month: '2027-01-01', date: '2026-12-31', merchant: 'Mart', amount: -1050, transfer: false, account: '', note: '', split_id: null }],
 }
 
 test('every tab is made, with a header row and readable values', () => {
@@ -26,6 +29,8 @@ test('every tab is made, with a header row and readable values', () => {
   assert.deepEqual(t.Lists[1], ['Household', 1])
   assert.deepEqual(t.People.slice(1), [['Alex', 'sage', 'Yes', 'owner'], ['Kid', 'teal', 'No', 'helper']])
   assert.deepEqual(t['From Google'], [['Title', 'Starts', 'Ends', 'Start time', 'End time', 'Place', 'Notes', 'Link']])
+  assert.deepEqual([t.Budget[1], t.Categories[1], t.Overflow[1]], [['2027-01', 'Food', 'Groceries', 600], ['Food', 'Groceries', 'Yes', -5.5, 'No'], ['2027-01', 'Food', 'Groceries', 25]])
+  assert.deepEqual(t.Transactions[1].slice(0, 6), ['2027-01', '2026-12-31', 'Mart', -10.5, '', ''])
   assert.equal(repeats({ repeat_unit: 'month', repeat_every: 3, repeat_days: [], repeat_until: '2027-06-01' }), 'Every 3 months, until 2027-06-01')
 })
 
@@ -34,4 +39,9 @@ test('tabs are added once, and a new spreadsheet’s first tab is reused', () =>
   assert.equal(first.length, TITLES.length)
   assert.deepEqual(first[0], { updateSheetProperties: { properties: { sheetId: 0, title: 'About', gridProperties: { frozenRowCount: 1 } }, fields: 'title,gridProperties.frozenRowCount' } })
   assert.deepEqual(missingTabs(TITLES.map((title, sheetId) => ({ sheetId, title }))), [])
+})
+
+test('a tab gets more rows only when its data needs them', () => {
+  const rows = (n) => Array.from({ length: n }, () => ['x']), sheets = [{ sheetId: 1, title: 'A', gridProperties: { rowCount: 1000 } }, { sheetId: 2, title: 'B', gridProperties: { rowCount: 3000 } }]
+  assert.deepEqual(moreRows(sheets, [{ title: 'A', rows: rows(2137) }, { title: 'B', rows: rows(2137) }]), [{ appendDimension: { sheetId: 1, dimension: 'ROWS', length: 1637 } }])
 })
