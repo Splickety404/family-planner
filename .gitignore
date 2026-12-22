@@ -13,3 +13,6 @@ private/
 *.ofx
 *.qfx
 *.xlsx
+
+EveryDollar Records/
+supabase/.temp/
