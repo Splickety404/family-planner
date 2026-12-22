@@ -39,7 +39,8 @@ export function Budget({ month, setMonth }: { month: string; setMonth: (m: strin
           {!firstPlan && <button className="btn p" onClick={() => a.run([put('budget_months', { id: idFrom(home.id + month), household_id: home.id, month })], `${monthName(month)}’s plan is set`)}>Set {monthName(month)}’s plan</button>}</div></div>}
       <div className="bgrid" style={{ marginTop: 12 }}>{byPlace(rows.budget_groups).map((g) => {
         const inc = byItem(v.income.filter((l) => l.item.group_id === g.id && seen(l.item.hidden, l.planned, l.received))), lines = byItem(v.lines.filter((l) => l.item.group_id === g.id && seen(l.item.hidden, l.planned, l.spent, l.moved, l.left)))
-        if (v.history && !inc.length && !lines.length) return null
+        // A group whose categories are all hidden goes away too. A brand new, empty group stays.
+        if (!inc.length && !lines.length && (v.history || rows.budget_items.some((i) => i.group_id === g.id))) return null
         return <section className="card" key={g.id}><div className="row sp"><button className="gname" onClick={() => a.open({ kind: 'budgetGroup', id: g.id })}><h3>{g.name}</h3></button><button className="ib" aria-label={`Add a category to ${g.name}`} onClick={() => a.open({ kind: 'budgetItem', id: null, group: g.id })}><Icon name="plus" /></button></div>
           {inc.map((l) => <button className="cat" key={l.item.id} onClick={() => a.open({ kind: 'budget', id: l.item.id, month })}><span className="row sp"><span>{l.item.name}</span><b className="num">{v.history ? money(l.received) : `${money(l.received)} of ${money(l.planned)}`}</b></span>{!v.history && <Bar part={l.received} of={l.planned} />}</button>)}
           {lines.map((l) => { const has = l.carried + l.planned + l.moved; return <button className="cat" key={l.item.id} onClick={() => a.open({ kind: 'budget', id: l.item.id, month })}>
