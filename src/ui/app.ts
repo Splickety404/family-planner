@@ -1,5 +1,5 @@
 import { createContext, useContext, type CSSProperties } from 'react'
-import type { CalEvent, Household, Member, Op, Rows, TableName, Task, Tx } from '../lib/types.ts'
+import type { CalEvent, Household, Member, Op, Rows, Task, Tx } from '../lib/types.ts'
 
 export type Sheet =
   | { kind: 'add' } | { kind: 'look' } | { kind: 'holidays' } | { kind: 'lists' }
@@ -11,6 +11,7 @@ export type Sheet =
   | { kind: 'taskForm'; task: Task | null; start?: Partial<Task> }
   | { kind: 'budget'; id: string; month: string } | { kind: 'budgetItem'; id: string | null; group?: string } | { kind: 'budgetGroup'; id: string | null }
   | { kind: 'overflow'; month: string } | { kind: 'tx'; tx: Tx | null; month: string; item?: string } | { kind: 'import'; month: string }
+  | { kind: 'receipt'; id: string }
 
 export type AppState = {
   rows: Rows; home: Household; me: Member; people: Member[]; today: string
@@ -23,7 +24,8 @@ export type AppState = {
   waiting: number
   syncCalendar: () => void
   /** Saves an import. False = it stopped partway, and can be repeated. */
-  addMany: (batches: [TableName, object[]][]) => Promise<boolean>
+  addMany: (batches: [import('../lib/store.ts').Batch, object[]][]) => Promise<boolean>
+  pages: (receipt: string) => Promise<string[] | null>
   backupNow: () => Promise<string>
   push?: import('../lib/store.ts').Push
 }

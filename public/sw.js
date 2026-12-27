@@ -23,6 +23,7 @@ self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((ks) => 
 self.addEventListener('fetch', (e) => {
   const { request } = e
   if (request.method !== 'GET' || !request.url.startsWith(scope)) return
+  if (request.url.startsWith(scope + 'worlds/')) return // World Builder looks after itself
   if (request.mode === 'navigate') {
     const fresh = fetch(request)
     e.waitUntil(fresh.then((r) => r.ok && saveApp()).catch(() => {}))

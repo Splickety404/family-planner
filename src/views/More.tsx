@@ -74,7 +74,8 @@ export function More() {
     <Reminders />
     <Google />
     <Backup />
-    <p className="soft" style={{ margin: '22px 0 10px' }}>Signed in as {a.me.display_name}, {a.home.name}</p>
+    <p style={{ marginTop: 22 }}><a className="soft" href="./worlds/">World Builder</a></p>
+    <p className="soft" style={{ margin: '10px 0' }}>Signed in as {a.me.display_name}, {a.home.name}</p>
     {sure && a.waiting > 0 && <p className="late" role="alert">{a.waiting === 1 ? 'One change hasn’t' : `${a.waiting} changes haven’t`} been saved yet. Signing out now will lose {a.waiting === 1 ? 'it' : 'them'}.</p>}
     <button className="btn" onClick={() => { if (a.waiting && !sure) setSure(true); else a.signOut() }}>{sure && a.waiting > 0 ? 'Sign out anyway' : 'Sign out'}</button>
   </div></>

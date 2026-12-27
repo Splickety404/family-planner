@@ -3,11 +3,15 @@ import { apply, inverse } from './changes.ts'
 import { TABLES, type Op, type Rows, type TableName } from './types.ts'
 
 export type Result = 'ok' | 'retry' | 'refused'
+/** Receipt pictures aren't kept on the device, so they aren't one of its tables. */
+export type Batch = TableName | 'receipt_files'
 export interface Remote {
   fetch(table: TableName): Promise<Record<string, unknown>[] | null> // null = could not reach it
   send(op: Op): Promise<Result>
   /** Adds many rows at once, leaving any that are already there. False = not all were saved. */
-  addMany(table: TableName, rows: object[]): Promise<boolean>
+  addMany(table: Batch, rows: object[]): Promise<boolean>
+  /** A receipt's picture, kept only until it's sorted. */
+  pages?(receipt: string): Promise<string[] | null>
   watch(changed: (table: TableName) => void, connected: () => void): () => void
   /** Asks the server to copy events to Google Calendar. */
   calendar?(now?: boolean): void
@@ -76,7 +80,7 @@ export class Store {
   }
 
   /** For imports, which are too big for the waiting list. Needs a connection; safe to repeat if it stops partway. */
-  async addMany(batches: [TableName, object[]][]): Promise<boolean> {
+  async addMany(batches: [Batch, object[]][]): Promise<boolean> {
     await this.flush()
     if (this.queue().length) return false
     let ok = true

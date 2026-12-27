@@ -3,13 +3,14 @@ import { addMonths, copyPlan, money, monthOf, monthView } from '../lib/budget.ts
 import { idFrom, put, del, set as change } from '../lib/changes.ts'
 import { byPlace, useApp } from '../ui/app.ts'
 import { leftText, monthName, TxRow } from '../ui/budget.tsx'
+import { ToSort, toSortCount } from '../ui/receipts.tsx'
 import { Top } from '../ui/bits.tsx'
 import { Icon } from '../ui/Icon.tsx'
 
 const Bar = ({ part, of, over }: { part: number; of: number; over?: boolean }) => <div className={'bar' + (over ? ' over' : '')} style={{ margin: '6px 0' }}><i style={{ width: `${over ? 100 : of > 0 ? Math.max(0, Math.min(100, part / of * 100)) : 0}%` }} /></div>
 
 export function Budget({ month, setMonth }: { month: string; setMonth: (m: string) => void }) {
-  const a = useApp(), { rows, home, today } = a, [show, setShow] = useState<'plan' | 'activity'>('plan'), [find, setFind] = useState('')
+  const a = useApp(), { rows, home, today } = a, [show, setShow] = useState<'plan' | 'activity' | 'sort'>('plan'), [find, setFind] = useState('')
   const v = monthView(rows, home.budget_start, month, today), start = home.budget_start, next = addMonths(monthOf(today), 1)
   const last = addMonths(month, -1), before = start && last >= start && last < monthOf(today) ? monthView(rows, start, last, today) : null
   const copy = v.set || v.history ? [] : copyPlan(rows, month), firstPlan = !rows.budget_plans.some((p) => p.month === month)
@@ -20,8 +21,8 @@ export function Budget({ month, setMonth }: { month: string; setMonth: (m: strin
     <Top title="Budget"><div className="row" style={{ gap: 0 }}><button className="ib" aria-label="Previous month" onClick={() => setMonth(last)}><Icon name="left" /></button><b style={{ minWidth: 118, textAlign: 'center' }}>{monthName(month, true)}</b><button className="ib" aria-label="Next month" onClick={() => setMonth(addMonths(month, 1))}><Icon name="right" /></button></div></Top>
     {!start && <div className="card tl" style={{ marginBottom: 14, display: 'grid', gap: 12 }}><h2>Choose your first month</h2><p className="soft">Months before it are kept as history. You can bring in EveryDollar’s records before or after choosing.</p>
       <div className="row wrap">{[next, monthOf(today)].map((m, i) => <button key={m} className={'btn' + (i ? '' : ' p')} onClick={() => { a.run([change('households', home.id, { budget_start: m })], `The budget starts in ${monthName(m, true)}`); setMonth(m) }}>Start in {monthName(m)}</button>)}</div></div>}
-    <div className="seg" style={{ maxWidth: 420, marginBottom: 14 }}>{([['plan', 'Month'], ['activity', 'Activity']] as const).map(([k, n]) => <button key={k} aria-pressed={show === k} onClick={() => setShow(k)}>{n}</button>)}</div>
-    {show === 'activity' ? <div className="tl">
+    <div className="seg" style={{ maxWidth: 420, marginBottom: 14 }}>{([['plan', 'Month'], ['activity', 'Activity'], ['sort', `To sort${toSortCount(rows) ? ` (${toSortCount(rows)})` : ''}`]] as const).map(([k, n]) => <button key={k} aria-pressed={show === k} onClick={() => setShow(k)}>{n}</button>)}</div>
+    {show === 'sort' ? <ToSort /> : show === 'activity' ? <div className="tl">
       <input type="search" aria-label="Search this month" placeholder="Search this month" value={find} onChange={(e) => setFind(e.target.value)} />
       {waiting.length > 0 && <div className="late"><h3>Needs a category</h3>{waiting.map((t) => <TxRow key={t.id} t={t} />)}</div>}
       <div className="card" style={{ marginTop: 12 }}>{txs.filter((t) => !waiting.includes(t)).map((t) => <TxRow key={t.id} t={t} />)}{!txs.length && <p className="empty">{find ? 'Nothing matches.' : 'Nothing recorded this month.'}</p>}</div>
@@ -33,7 +34,7 @@ export function Budget({ month, setMonth }: { month: string; setMonth: (m: strin
           {v.owed > 0 && <p className="sm">Carry-over categories are {money(v.owed)} over. That isn’t taken out of this amount until you cover it.</p>}
           <button className="btn" style={{ marginTop: 12, background: 'var(--card)' }} onClick={() => a.open({ kind: 'overflow', month })}>Use Overflow</button></>}</div>
       {before && before.overflow !== 0 && <button className="late row sp" style={{ width: '100%' }} onClick={() => setMonth(last)}><b>{monthName(last)} {before.overflow > 0 ? `has ${money(before.overflow)} of Overflow to use` : `ended ${money(-before.overflow)} short`}</b><Icon name="right" /></button>}
-      {v.unsorted.length > 0 && <button className="late row sp" style={{ width: '100%' }} onClick={() => setShow('activity')}><b>{v.unsorted.length} {v.unsorted.length === 1 ? 'transaction needs' : 'transactions need'} a category</b><Icon name="right" /></button>}
+      {v.unsorted.length > 0 && <button className="late row sp" style={{ width: '100%' }} onClick={() => setShow('sort')}><b>{v.unsorted.length} {v.unsorted.length === 1 ? 'transaction needs' : 'transactions need'} a category</b><Icon name="right" /></button>}
       {!v.history && !v.set && rows.budget_items.length > 0 && <div className="card" style={{ margin: '12px 0' }}><p>{firstPlan ? `Plan ${monthName(month)} by tapping each category.` : `You’re still planning ${monthName(month)}.`} Once the plan is set, amounts stay put and Overflow covers the surprises.</p>
         <div className="row wrap" style={{ marginTop: 10 }}>{copy.length > 0 && <button className="btn" onClick={() => a.run(copy, `Copied ${copy.length} amounts from ${monthName(last)}`)}>Copy {monthName(last)}’s plan</button>}
           {!firstPlan && <button className="btn p" onClick={() => a.run([put('budget_months', { id: idFrom(home.id + month), household_id: home.id, month })], `${monthName(month)}’s plan is set`)}>Set {monthName(month)}’s plan</button>}</div></div>}

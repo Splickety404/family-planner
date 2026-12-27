@@ -5,6 +5,7 @@ import { Store, type Remote } from './lib/store.ts'
 import type { CalEvent, GoogleEvent, Op, Rows } from './lib/types.ts'
 import { AppContext, type AppState, type Sheet } from './ui/app.ts'
 import { Dialog } from './ui/bits.tsx'
+import { ReceiptSheet } from './ui/receipts.tsx'
 import { BudgetItemForm, GroupForm, ImportSheet, ItemSheet, OverflowSheet, TxForm } from './ui/budget.tsx'
 import { EventForm, EventSheet, ScopeSheet } from './ui/events.tsx'
 import { Icon } from './ui/Icon.tsx'
@@ -46,7 +47,7 @@ export function Planner({ remote, userId, signOut }: { remote: Remote; userId: s
     rows: withGoogle(snap.rows), syncCalendar: () => remote.calendar?.(true), push: remote.push, backupNow: () => remote.backup?.() ?? Promise.resolve('Backups aren’t available here.'), home, me, today, waiting: snap.waiting, signOut,
     people: snap.rows.members.filter((m) => m.household_id === home.id).sort((x, y) => (x.created_at ?? '').localeCompare(y.created_at ?? '') || x.display_name.localeCompare(y.display_name)),
     run: (ops, text) => { const back = store.change(ops); if (text) note({ text, back }) },
-    say: (text) => note({ text }), addMany: (b) => store.addMany(b), open: setSheet, close: () => setSheet(null),
+    say: (text) => note({ text }), addMany: (b) => store.addMany(b), pages: (id) => remote.pages?.(id) ?? Promise.resolve(null), open: setSheet, close: () => setSheet(null),
   }
   const add = () => setSheet(tab === 'tasks' ? { kind: 'taskForm', task: null, start: taskStart() } : tab === 'budget' ? { kind: 'tx', tx: null, month: budgetMonth } : { kind: 'add' })
   const taskStart = () => ({ ...(snap.rows.task_lists.some((l) => l.id === list) && { list_id: list }), ...(app.people.some((p) => p.id === list) && { member_ids: [list] }) })
@@ -83,6 +84,7 @@ function SheetView({ sheet: s, day }: { sheet: Sheet; day: string }) {
     case 'budgetGroup': return <GroupForm id={s.id} />
     case 'overflow': return <OverflowSheet month={s.month} />
     case 'tx': return <TxForm tx={s.tx} month={s.month} item={s.item} />
+    case 'receipt': return <ReceiptSheet id={s.id} />
     case 'import': return <ImportSheet month={s.month} />
   }
 }

@@ -92,6 +92,7 @@ export function supabaseRemote(db: SupabaseClient): Remote {
       }
       return true
     },
+    async pages(receipt) { const { data } = await db.from('receipt_files').select('pages').eq('id', receipt).maybeSingle(); return data?.pages ?? null },
     watch(changed, connected) {
       let channel = db.channel('household')
       for (const table of TABLES) channel = channel.on('postgres_changes', { event: '*', schema: 'public', table }, () => changed(table))
