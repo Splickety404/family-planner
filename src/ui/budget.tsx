@@ -27,7 +27,7 @@ const moveOp = (a: AppState, item_id: string, month: string, amount: number): Op
 export const TxRow = ({ t }: { t: Tx }) => {
   const a = useApp(), item = a.rows.budget_items.find((i) => i.id === t.item_id)
   return <button className="li" onClick={() => a.open({ kind: 'tx', tx: t, month: t.month })}><span className="grow"><b style={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{t.merchant}</b><br />
-    <span className={'sm ' + (item || t.transfer ? 'soft' : 'red')}>{shortDate(t.date, a.today)}, {t.transfer ? 'Transfer' : item?.name ?? 'Needs a category'}{t.split_id && ', split'}</span></span>
+    <span className={'sm ' + (item || t.transfer ? 'soft' : 'red')}>{shortDate(t.date, a.today)}, {t.transfer ? 'Transfer' : item?.name ?? 'Needs a category'}{t.split_id && ', split'}{t.pending && ', pending'}</span></span>
     <b className="num" style={t.amount > 0 && !t.transfer ? { color: 'var(--sage)' } : undefined}>{t.amount > 0 && !t.transfer ? '+' : ''}{money(t.transfer ? Math.abs(t.amount) : t.amount > 0 ? t.amount : -t.amount)}</b></button>
 }
 
@@ -188,7 +188,7 @@ export function TxForm({ tx, month, item }: { tx: Tx | null; month: string; item
     const split_id = many ? family[0]?.split_id ?? newId() : null
     const base = { household_id: a.home.id, month: v.month, date: v.date, merchant: v.merchant.trim(), account: v.account.trim(), note: v.note.trim(), transfer: kind === 'transfer', split_id, source: tx?.source ?? 'app' }
     const rows: Tx[] = (many ? parts : parts.slice(0, 1)).map((p) => ({ ...base, id: p.id, item_id: kind === 'transfer' ? null : p.item || null, amount: sign * (many ? cents(p.text)! : total) }))
-    a.run([...rows.map((r) => { const { id, ...x } = r; return family.some((t) => t.id === id) ? change('transactions', id, x) : put('transactions', r) }), ...family.filter((t) => !rows.some((r) => r.id === t.id)).map((t) => del('transactions', t.id))], 'Transaction saved')
+    a.run([...rows.map((r) => { const { id, ...x } = r; return family.some((t) => t.id === id) ? change('transactions', id, x) : put('transactions', tx ? { ...r, pending: family[0]?.pending ?? false, bank_text: family[0]?.bank_text ?? '' } : r) }), ...family.filter((t) => !rows.some((r) => r.id === t.id)).map((t) => del('transactions', t.id))], 'Transaction saved')
     a.close()
   }
   return (
@@ -209,6 +209,7 @@ export function TxForm({ tx, month, item }: { tx: Tx | null; month: string; item
         <label>Counts toward<select value={v.month} onChange={(e) => set({ month: e.target.value })}>{months.map((m) => <option key={m} value={m}>{monthName(m, true)}</option>)}</select></label></div>
       <datalist id="accounts">{accounts.map((x) => <option key={x} value={x} />)}</datalist>
       <label>Notes<textarea rows={2} value={v.note} onChange={(e) => set({ note: e.target.value })} /></label>
+      {tx?.bank_text && <p className="soft sm" style={{ overflowWrap: 'anywhere' }}>The bank calls it “{tx.bank_text}”.{tx.pending && ' It’s still pending, so the amount can change.'}</p>}
       {error && <p role="alert" className="error">{error}</p>}
       <button className="btn p">Save transaction</button>
       {tx && <button type="button" className="btn d" onClick={() => { a.run(family.map((t) => del('transactions', t.id)), 'Transaction deleted'); a.close() }}>{family.length > 1 ? 'Delete all parts' : 'Delete transaction'}</button>}

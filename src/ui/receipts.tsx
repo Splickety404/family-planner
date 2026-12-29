@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { money, monthOf } from '../lib/budget.ts'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { money, monthOf, usual } from '../lib/budget.ts'
 import { del, idFrom, newId, set as change } from '../lib/changes.ts'
 import { shortDate } from '../lib/dates.ts'
 import { openReceipt } from '../lib/readReceipt.ts'
@@ -23,6 +23,15 @@ function status(rows: Rows, r: Receipt): [string, boolean] {
 export function ToSort() {
   const a = useApp(), pick = useRef<HTMLInputElement>(null), [busy, setBusy] = useState(false), [problems, setProblems] = useState<string[]>([])
   const receipts = waiting(a.rows), loose = unsorted(a.rows)
+  const past = useMemo(() => usual(a.rows), [a.rows]), open = new Map(a.rows.budget_items.filter((i) => !i.hidden).map((i) => [i.id, i]))
+  /** A return first, then habit, then Claude. */
+  const ideas = loose.map((t) => {
+    const back = refundFor(a.rows, t), mine = past(t)
+    const [id, why] = back ? [back.line.item_id, `Looks like the refund for ${back.line.name}.`] : mine ? [mine, 'You usually file it here.'] : [t.suggested_id, 'Claude suggests this.']
+    const item = open.get(id ?? '')
+    return { t, item, why }
+  })
+  const ready = ideas.filter((x) => x.item)
   async function add(files: File[]) {
     setBusy(true); setProblems([])
     const bad: string[] = [], seen = new Set(a.rows.receipts.map((r) => r.id))
@@ -47,8 +56,10 @@ export function ToSort() {
       {problems.map((p) => <p key={p} role="alert" className="error">{p}</p>)}</div>
     {receipts.length > 0 && <section className="sec"><h2>Receipts</h2><div className="card">{receipts.map((r) => { const [text, ready] = status(a.rows, r); return <button className="li" key={r.id} onClick={() => a.open({ kind: 'receipt', id: r.id })}>
       <span className="grow"><b>{r.store}{r.bought_on && `, ${shortDate(r.bought_on, a.today)}`}</b><br /><span className="sm" style={{ color: ready ? 'var(--sage)' : 'var(--soft)', fontWeight: ready ? 600 : 400 }}>{text}</span></span>{r.total !== null && <b className="num">{money(r.total)}</b>}<Icon name="right" /></button> })}</div></section>}
-    {loose.length > 0 && <section className="sec"><h2>Needs a category</h2><div className="card">{loose.map((t) => { const back = refundFor(a.rows, t), item = back && a.rows.budget_items.find((i) => i.id === back.line.item_id); return <div key={t.id}><TxRow t={t} />
-      {back && item && <div style={{ paddingBottom: 12 }}><p className="sm">Looks like the refund for {back.line.name}.</p><button className="btn" onClick={() => a.run([change('transactions', t.id, { item_id: item.id })], `Refund filed under ${item.name}`)}>File under {item.name}</button></div>}</div> })}</div></section>}
+    {loose.length > 0 && <section className="sec"><h2>Needs a category</h2>
+      {ready.length > 1 && <button className="btn" style={{ marginBottom: 10 }} onClick={() => a.run(ready.map(({ t, item }) => change('transactions', t.id, { item_id: item!.id })), `${ready.length} filed as suggested`)}>File all {ready.length} suggestions</button>}
+      <div className="card">{ideas.map(({ t, item, why }) => <div key={t.id} className="idea"><TxRow t={t} />
+        {item && <div className="row wrap" style={{ paddingBottom: 12 }}><button className="btn" onClick={() => a.run([change('transactions', t.id, { item_id: item.id })], `Filed under ${item.name}`)}>File under {item.name}</button><span className="soft sm">{why}</span></div>}</div>)}</div></section>}
     {!receipts.length && !loose.length && <p className="empty">Everything is sorted.</p>}
   </div>
 }

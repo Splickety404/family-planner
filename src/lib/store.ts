@@ -17,6 +17,8 @@ export interface Remote {
   calendar?(now?: boolean): void
   /** Copies everything to the Google Sheet now. Resolves with what happened. */
   backup?(): Promise<string>
+  /** Connects, checks or disconnects the banks. */
+  bank?(action: 'connect' | 'check' | 'disconnect', token?: string): Promise<{ result?: string; error?: string }>
   push?: Push
 }
 export type PushState = 'unsupported' | 'install' | 'denied' | 'off' | 'on'

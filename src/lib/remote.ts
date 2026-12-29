@@ -69,6 +69,12 @@ export function supabaseRemote(db: SupabaseClient): Remote {
       if (error) return 'Couldn’t reach the backup. Check your connection and try again.'
       return data?.result === 'copied' ? 'Backed up to the Sheet' : String(data?.result ?? data?.error ?? 'Backup finished')
     },
+    async bank(action, token) {
+      const { data, error } = await db.functions.invoke('bank-sync', { body: { action, token } })
+      if (!error) return data ?? {}
+      const said = await (error as { context?: Response }).context?.json?.().catch(() => null)
+      return { error: said?.error ?? 'Couldn’t reach the bank check. Check your connection and try again.' }
+    },
     async fetch(table: TableName) {
       const all: Record<string, unknown>[] = []
       for (let from = 0; ; from += PAGE) {

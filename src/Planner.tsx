@@ -4,6 +4,7 @@ import { todayLocal } from './lib/dates.ts'
 import { Store, type Remote } from './lib/store.ts'
 import type { CalEvent, GoogleEvent, Op, Rows } from './lib/types.ts'
 import { AppContext, type AppState, type Sheet } from './ui/app.ts'
+import { BankSheet } from './ui/bank.tsx'
 import { Dialog } from './ui/bits.tsx'
 import { ReceiptSheet } from './ui/receipts.tsx'
 import { BudgetItemForm, GroupForm, ImportSheet, ItemSheet, OverflowSheet, TxForm } from './ui/budget.tsx'
@@ -44,7 +45,7 @@ export function Planner({ remote, userId, signOut }: { remote: Remote; userId: s
   // Helpers don't see the tab. The database refuses them either way.
   const owner = me.role === 'owner', tabs = TABS.filter(([k]) => k !== 'budget' || owner), budgetMonth = month ?? [monthOf(today), home.budget_start ?? ''].sort()[1]
   const app: AppState = {
-    rows: withGoogle(snap.rows), syncCalendar: () => remote.calendar?.(true), push: remote.push, backupNow: () => remote.backup?.() ?? Promise.resolve('Backups aren’t available here.'), home, me, today, waiting: snap.waiting, signOut,
+    rows: withGoogle(snap.rows), syncCalendar: () => remote.calendar?.(true), push: remote.push, backupNow: () => remote.backup?.() ?? Promise.resolve('Backups aren’t available here.'), bank: async (action, token) => { await store.sync() /* account choices have to be saved first */; const r = await remote.bank?.(action, token) ?? { error: 'Banks aren’t available here.' }; await store.sync(); return r }, home, me, today, waiting: snap.waiting, signOut,
     people: snap.rows.members.filter((m) => m.household_id === home.id).sort((x, y) => (x.created_at ?? '').localeCompare(y.created_at ?? '') || x.display_name.localeCompare(y.display_name)),
     run: (ops, text) => { const back = store.change(ops); if (text) note({ text, back }) },
     say: (text) => note({ text }), addMany: (b) => store.addMany(b), pages: (id) => remote.pages?.(id) ?? Promise.resolve(null), open: setSheet, close: () => setSheet(null),
@@ -85,6 +86,7 @@ function SheetView({ sheet: s, day }: { sheet: Sheet; day: string }) {
     case 'overflow': return <OverflowSheet month={s.month} />
     case 'tx': return <TxForm tx={s.tx} month={s.month} item={s.item} />
     case 'receipt': return <ReceiptSheet id={s.id} />
+    case 'bank': return <BankSheet />
     case 'import': return <ImportSheet month={s.month} />
   }
 }

@@ -2,7 +2,7 @@
 import { finalize, type Line, type Raw } from '../_shared/receipts.ts'
 
 export type Saved = { store: string; total: number | null; lines: Line[]; sorted_at: string | null }
-export type Sent = { id?: unknown; receipt?: Raw; categories?: unknown; question?: unknown }
+export type Sent = { id?: unknown; receipt?: Raw; categories?: unknown; question?: unknown; purchases?: unknown }
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 
 /** The new values for a receipt, or a reason to refuse. Suggestions never replace a choice someone made. */
@@ -26,4 +26,13 @@ export function accept(saved: Saved, sent: Sent, allowed: Set<string>): { row: {
     lines = lines.map((l, i) => ({ ...l, item_id: l.item_id ?? c[i] }))
   }
   return { row: { lines, question, ...extra } }
+}
+
+const ID = /^[0-9a-f-]{36}$/i
+/** Suggested categories for purchases, or a reason to refuse. Ones it wasn't sure about are left out. */
+export function suggestions(sent: unknown, allowed: Set<string>): { id: string; category: string }[] | { error: string } {
+  if (!Array.isArray(sent) || sent.length > 200) return { error: 'Send a list of up to 200 purchases.' }
+  if (sent.some((p) => !ID.test(String(p?.id)))) return { error: 'A purchase is missing its id.' }
+  const sure = sent.filter((p) => p.category !== null && p.category !== undefined)
+  return sure.some((p) => !allowed.has(p.category)) ? { error: 'One of the categories doesn’t exist.' } : sure.map((p) => ({ id: p.id, category: p.category }))
 }

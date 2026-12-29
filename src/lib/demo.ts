@@ -35,12 +35,26 @@ export function demoRemote(): Remote {
     budget_moves: [{ id: newId(), household_id: h, item_id: 'Emergency fund', month: last, amount: 200000, made_at: last }],
     transactions: [buy('Work', 'Alex pay', 320000, last), buy('Clinic', 'Sam pay', 280000, last), buy('Corner Market', 'Groceries', -64000, last), buy('Home Bank', 'Mortgage', -180000, last), buy('Work', 'Alex pay', 160000), buy('Clinic', 'Sam pay', 280000), buy('Home Bank', 'Mortgage', -180000), buy('Corner Market', 'Groceries', -41250), buy('Corner Market', 'Groceries', -12000), buy('Noodle House', 'Takeout', -18940), buy('Toy Shop', 'Gifts', -31000), buy('Fuel Stop', 'Gas', -9600), buy('Hardware Store', null, -4275), buy('Card payment', null, -50000, m, { transfer: true })],
     receipts: [{ id: 'rc', household_id: h, store: 'Corner Market', ref: '77', bought_on: m, total: 41250, question: '', added_at: m, sorted_at: null, lines: [{ name: 'Weekly groceries', code: '1', amount: 38000, item_id: 'Groceries' }, { name: 'Birthday puzzle', code: '2', amount: 3250, item_id: null }] }],
+    bank_links: [], bank_accounts: [],
     task_steps: [step('Buy tape and paper', true, 0), step('Wrap the kids’ gifts', false, 1), step('Wrap family gifts', false, 2)],
   }
   const w = window as unknown as { demoOffline?: boolean }
   return {
     async fetch(t) { return w.demoOffline ? null : structuredClone(rows[t]) as unknown as Record<string, unknown>[] },
     async send(op) { if (w.demoOffline) return 'retry'; rows = apply(rows, [op]); return 'ok' },
+    async bank(action, token) {
+      const link = { id: h, household_id: h, starts_on: m, synced_at: null, problem: null }, now = new Date().toISOString()
+      if (action === 'connect') {
+        if (token !== 'demo') return { error: 'That isn’t a SimpleFIN setup token. Copy the whole token and try again.' }
+        rows = { ...rows, bank_links: [link], bank_accounts: [['b1', 'Sample Bank', 'Checking 11', 241055], ['b2', 'Sample Bank', 'Everyday Card', -61240], ['b3', 'Other Bank', 'Savings 22', 900000]].map(([id, bank, name, balance]) => ({ id, household_id: h, remote_key: id, bank, name, balance, balance_at: now, active: false }) as Rows['bank_accounts'][number]) }
+        return { result: 'Choose which accounts to bring in.' }
+      }
+      if (action === 'disconnect') { rows = { ...rows, bank_links: [] }; return { result: 'Banks disconnected' } }
+      const first = !rows.transactions.some((t) => t.source === 'bank'), bank = { source: 'bank', date: today }
+      if (first) rows = { ...rows, transactions: [...rows.transactions, buy('Corner Market 0042', null, -5210, m, { ...bank, bank_text: 'CORNER MARKET 0042' }), buy('Bright Toys', null, -2399, m, { ...bank, bank_text: 'BRIGHT TOYS LLC', suggested_id: 'Gifts' }), buy('Mystery Shop', null, -1200, m, { ...bank, pending: true, bank_text: 'MYS SHOP 1' }), buy('Card Payment', null, -30000, m, { ...bank, transfer: true })] }
+      rows = { ...rows, bank_links: rows.bank_links.map((l) => ({ ...l, synced_at: now })) }
+      return { result: first ? '3 new transactions' : 'Nothing new from the bank' }
+    },
     async pages(id) { return pictures.get(id) ?? null },
     async addMany(t, list) { if (w.demoOffline) return false; if (t === 'receipt_files') { for (const f of list as { id: string; pages: string[] }[]) pictures.set(f.id, f.pages); return true } rows = apply(rows, (list as { id: string }[]).map((r) => put(t, r))); return true },
     watch: () => () => {},

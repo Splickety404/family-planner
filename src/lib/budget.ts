@@ -96,6 +96,31 @@ export function typical(rows: Rows, item: string, month: string, today: string, 
   return seen.size ? Math.round(Math.abs(total) / seen.size) : null
 }
 
+const NOISE = new Set(['the', 'inc', 'llc', 'com', 'www', 'pos', 'purchase', 'store', 'sq', 'tst', 'pp', 'paypal', 'co'])
+/** Store numbers, towns and card-machine codes change from visit to visit; the first words rarely do. */
+export const storeKey = (m: string) => {
+  const w = m.toLowerCase().replace(/['’]/g, '').split(/[^a-z]+/).filter((x) => x.length > 1 && !NOISE.has(x))
+  return /^(amzn|amazon)/.test(w[0] ?? '') ? 'amazon' : w.slice(0, 2).join(' ') || merchantKey(m)
+}
+/** Where a purchase is usually filed, when its store nearly always goes to one category. Null when it varies. */
+export function usual(rows: Rows): (t: Tx) => string | null {
+  const open = new Set(rows.budget_items.filter((i) => !i.hidden).map((i) => i.id)), exact = new Map<string, Tx[]>(), store = new Map<string, Tx[]>()
+  const keep = (map: Map<string, Tx[]>, k: string, t: Tx) => { const l = map.get(k); if (l) l.push(t); else map.set(k, [t]) }
+  for (const t of [...rows.transactions].sort((a, b) => b.date.localeCompare(a.date))) if (t.item_id) { keep(exact, merchantKey(t.merchant), t); keep(store, storeKey(t.merchant), t) }
+  return (t) => {
+    for (const past of [exact.get(merchantKey(t.merchant)), store.get(storeKey(t.merchant))]) {
+      const few = past?.filter((x) => Math.sign(x.amount) === Math.sign(t.amount)).slice(0, 10)
+      if (!few?.length) continue
+      const count = new Map<string, number>()
+      for (const x of few) add(count, x.item_id!, 1)
+      const [item, n] = [...count].sort((a, b) => b[1] - a[1])[0]
+      if (n / few.length >= 0.7) return open.has(item) ? item : null
+      if (few.length >= 3) return null
+    }
+    return null
+  }
+}
+
 export const merchantKey = (m: string) => m.trim().toLowerCase().replace(/\s+/g, ' ')
 /** The category this merchant went to most often lately, from its last ten purchases. */
 export function suggest(rows: Rows, merchant: string): string | null {

@@ -75,7 +75,7 @@ main{padding:0 16px 170px;max-width:1240px;margin:auto}
 .scroll{overflow-x:auto}
 /* lists */
 .sec{margin-top:20px}.sec>h2,.sec>.row{margin-bottom:10px}
-.li{display:flex;align-items:center;gap:12px;padding:11px 0;border-top:1px solid var(--line);width:100%;min-height:52px}.li:first-child{border:0}
+.li{display:flex;align-items:center;gap:12px;padding:11px 0;border-top:1px solid var(--line);width:100%;min-height:52px}.li:first-child{border:0}.idea+.idea>.li{border-top:1px solid var(--line)}
 .tag{font-size:13px;font-weight:600;border-radius:12px;padding:3px 10px;background:var(--sand);flex:none}
 .empty{padding:22px;text-align:center;color:var(--soft)}
 .note{font-size:13px;color:var(--soft);text-align:center;margin-top:30px}

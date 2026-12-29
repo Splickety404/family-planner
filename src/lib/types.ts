@@ -25,7 +25,10 @@ export type Item = { id: string; household_id: string; group_id: string; name: s
 export type SetMonth = { id: string; household_id: string; month: string }
 export type Plan = { id: string; household_id: string; item_id: string; month: string; amount: number }
 export type Move = { id: string; household_id: string; item_id: string; month: string; amount: number; made_at: string }
-export type Tx = { id: string; household_id: string; item_id: string | null; month: string; date: string; merchant: string; amount: number; account: string; note: string; transfer: boolean; split_id: string | null; source: string }
+export type Tx = { id: string; household_id: string; item_id: string | null; month: string; date: string; merchant: string; amount: number; account: string; note: string; transfer: boolean; split_id: string | null; source: string; /** The bank hasn't finished it, so the amount can change. */ pending?: boolean; /** The bank's own words. */ bank_text?: string; /** What Claude suggests. Nothing is filed until a person agrees. */ suggested_id?: string | null }
+/** `id` is the household's. No row means no bank is connected. */
+export type BankLink = { id: string; household_id: string; starts_on: string; synced_at: string | null; problem: string | null }
+export type BankAccount = { id: string; household_id: string; remote_key: string; bank: string; name: string; balance: number | null; balance_at: string | null; active: boolean }
 /** `total` is empty until the receipt has been read. */
 export type Receipt = { id: string; household_id: string; store: string; ref: string; bought_on: string | null; total: number | null; lines: ReceiptLine[]; question: string; added_at: string; sorted_at: string | null }
 export type Widget = [name: string, size: 1 | 2]
@@ -34,13 +37,13 @@ export type Prefs = { id: string; widgets: Widget[]; event_reminders?: boolean; 
 export type Tables = {
   households: Household; members: Member; member_prefs: Prefs; event_types: EventType
   events: CalEvent; google_events: GoogleEvent; task_lists: TaskList; tasks: Task; task_steps: Step
-  budget_groups: Group; budget_items: Item; budget_months: SetMonth; budget_plans: Plan; budget_moves: Move; transactions: Tx; receipts: Receipt
+  budget_groups: Group; budget_items: Item; budget_months: SetMonth; budget_plans: Plan; budget_moves: Move; transactions: Tx; receipts: Receipt; bank_links: BankLink; bank_accounts: BankAccount
 }
 export type TableName = keyof Tables
 export type Rows = { [K in TableName]: Tables[K][] }
 // Parents come before children so a fresh copy never points at something missing.
 export const TABLES: TableName[] = ['households', 'members', 'member_prefs', 'event_types', 'events', 'google_events', 'task_lists', 'tasks', 'task_steps',
-  'budget_groups', 'budget_items', 'budget_months', 'budget_plans', 'budget_moves', 'transactions', 'receipts']
+  'budget_groups', 'budget_items', 'budget_months', 'budget_plans', 'budget_moves', 'transactions', 'receipts', 'bank_links', 'bank_accounts']
 
 type Row = Record<string, unknown>
 export type Op = { table: TableName; kind: 'insert' | 'update' | 'delete'; id: string; row?: Row }

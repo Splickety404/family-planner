@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { set as change } from '../lib/changes.ts'
 import type { PushState } from '../lib/store.ts'
 import { useApp, type Sheet } from '../ui/app.ts'
+import { BankCard } from '../ui/bank.tsx'
 import { Top } from '../ui/bits.tsx'
 import { Icon } from '../ui/Icon.tsx'
 
@@ -20,7 +21,7 @@ function Google() {
   )
 }
 
-const stamp = (iso: string, today: string) => {
+export const stamp = (iso: string, today: string) => {
   const d = new Date(iso), same = d.toLocaleDateString('en-CA') === today
   return (same ? 'at ' : 'on ') + d.toLocaleString('en-US', same ? { hour: 'numeric', minute: '2-digit' } : { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).toLowerCase()
 }
@@ -73,6 +74,7 @@ export function More() {
     <div className="card">{rows.map(([icon, name, about, sheet]) => <button className="li" key={name} onClick={() => a.open(sheet)}><Icon name={icon} /><span className="grow"><b>{name}</b><br /><span className="soft sm">{about}</span></span><Icon name="right" /></button>)}</div>
     <Reminders />
     <Google />
+    {a.me.role === 'owner' && <BankCard />}
     <Backup />
     <p style={{ marginTop: 22 }}><a className="soft" href="./worlds/">World Builder</a></p>
     <p className="soft" style={{ margin: '10px 0' }}>Signed in as {a.me.display_name}, {a.home.name}</p>
