@@ -15,6 +15,14 @@ export const cents = (text: string): number | null => {
   return (m[1] ? -1 : 1) * (+(m[2] ?? 0) * 100 + +(m[3] ?? '').padEnd(2, '0')) + 0
 }
 
+/** What a typed planned amount means: "500" sets it, "+25" and "-25" change it. Null when it isn't an amount or goes below zero. */
+export function typedPlan(text: string, planned: number): number | null {
+  const m = /^([+-]?)\s*(\$?[\d.,]+)$/.exec(text.trim()), n = m && cents(m[2])
+  if (!m || n === null) return null
+  const to = m[1] === '+' ? planned + n : m[1] === '-' ? planned - n : n
+  return to < 0 ? null : to
+}
+
 export type Line = {
   item: Item; planned: number; moved: number
   /** Brought in from earlier months. Only categories that carry over have this. */

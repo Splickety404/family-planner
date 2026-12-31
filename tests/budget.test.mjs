@@ -1,7 +1,7 @@
 // Overflow, carry-over balances and the EveryDollar import. Made-up numbers only.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addMonths, cents, copyPlan, heirs, money, monthView, placeItem, removeGroup, removeItem, suggest, typical } from '../src/lib/budget.ts'
+import { addMonths, cents, copyPlan, heirs, money, monthView, placeItem, removeGroup, removeItem, suggest, typedPlan, typical } from '../src/lib/budget.ts'
 import { importRows, parseCsv, planRows, readFile } from '../src/lib/budgetImport.ts'
 import { apply, inverse } from '../src/lib/changes.ts'
 import { Store } from '../src/lib/store.ts'
@@ -174,4 +174,9 @@ test('a dragged category lands where it was dropped, and hidden ones keep their 
   const over = placeItem(rows, 'a', 'y', 'e'); assert.equal(order(over, 'y'), 'dae'); assert.equal(order(over, 'x'), 'bc')
   assert.equal(order(placeItem(rows, 'a', 'empty', null), 'empty'), 'a'); assert.equal(placeItem(rows, 'c', 'x', null).length, 0); assert.equal(placeItem(rows, 'c', 'x', 'c').length, 0)
   assert.deepEqual(apply(apply(rows, over), inverse(rows, over)).budget_items, rows.budget_items)
+})
+
+test('a typed amount sets the plan, and a plus or minus changes it', () => {
+  assert.deepEqual(['500', '$1,234.50', '+25', '- 25.50', '-100', '0'].map((x) => typedPlan(x, 10000)), [50000, 123450, 12500, 7450, 0, 0])
+  for (const bad of ['-100.01', 'abc', '', '+', '1.234', '5+5', '--5']) assert.equal(typedPlan(bad, 10000), null, bad)
 })
