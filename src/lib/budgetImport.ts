@@ -1,7 +1,7 @@
 // Reads EveryDollar's transaction files, and a simple plan file. Nothing leaves the device here.
-import { cents, merchantKey } from './budget.ts'
-import { idFrom } from './changes.ts'
-import type { Group, Item, Plan, Rows, Tx } from './types.ts'
+import { addMonths, cents, merchantKey, planOp } from './budget.ts'
+import { idFrom, put, set } from './changes.ts'
+import type { Group, Item, Op, Plan, Rows, Tx } from './types.ts'
 
 export function parseCsv(text: string): Record<string, string>[] {
   const rows: string[][] = [[]]
@@ -28,6 +28,8 @@ const has = (row: Record<string, string> | undefined, ...names: string[]) => !!r
 
 export function readFile(name: string, text: string, household: string): FileResult {
   const rows = parseCsv(text), out: FileResult = { name, entries: [], plan: [] }
+  // A month-end summary looks like a plan but has no carry-over choices, so using it as one would wipe balances.
+  if (has(rows[0], 'Group', 'Item', 'Planned', 'Spent', 'Remaining')) return { ...out, problem: 'This is EveryDollar’s month-end summary, not a plan or a list of transactions. Ask Claude to bring it in from the project folder.' }
   if (has(rows[0], 'Group', 'Item', 'Planned')) {
     for (const [i, r] of rows.entries()) {
       const planned = cents(r.Planned), balance = cents(r.Balance || '0')
@@ -93,4 +95,55 @@ export function planRows(rows: Rows, household: string, month: string, first: bo
     else plans.push({ id: idFrom(item.id + month), household_id: household, item_id: item.id, month, amount: p.planned })
   }
   return { groups, items, plans, planned, changes, extra: rows.budget_items.filter((i) => !i.hidden && !keep.has(i.id)) }
+}
+
+export type CloseLine = { group: string; item: string; planned: number; spent: number; left: number }
+/** Reads EveryDollar's month-end summary (MM-YYYY-EveryDollar-BudgetItems.csv). Its names can hold quotes it doesn't mark. */
+export function readClose(name: string, text: string): { month: string; lines: CloseLine[] } | { problem: string } {
+  const named = /(?:^|\D)(0[1-9]|1[0-2])-(\d{4})(?:\D|$)/.exec(name), [head, ...body] = text.replace(/^\uFEFF/, '').split(/\r?\n/).filter((l) => l.trim())
+  if (!named) return { problem: 'The file’s name doesn’t say which month it is.' }
+  if (head?.replace(/"/g, '') !== 'Group,Item,Planned,Spent,Remaining') return { problem: 'This isn’t EveryDollar’s month-end summary.' }
+  const lines: CloseLine[] = []
+  for (const [i, l] of body.entries()) {
+    const m = /^"(.+?)","(.+)","([^"]*)","([^"]*)","([^"]*)"$/.exec(l), [planned, spent, left] = m ? m.slice(3).map(cents) : []
+    if (!m || planned == null || planned < 0 || spent == null || left == null) return { problem: `Row ${i + 2} has an amount or name that can’t be read.` }
+    lines.push({ group: m[1].trim(), item: m[2].trim(), planned, spent, left })
+  }
+  return { month: `${named[2]}-${named[1]}-01`, lines }
+}
+
+const loose = (s: string) => s.toLowerCase().replace(/["“”]/g, '').replace(/\s+/g, ' ').trim()
+
+/** Records a finished month's plan and, when the budget starts the month after, its closing balances. */
+export function closeOps(rows: Rows, household: string, start: string | null | undefined, month: string, lines: CloseLine[]) {
+  const opens = !!start && addMonths(month, 1) === start, isIncome = (g: string) => loose(g) === 'income'
+  // Use the names already here when they differ only by quotes or spacing.
+  const named = lines.map((l) => {
+    const g = rows.budget_groups.find((x) => loose(x.name) === loose(l.group)), i = g && rows.budget_items.find((x) => x.group_id === g.id && loose(x.name) === loose(l.item))
+    return { ...l, group: g?.name ?? l.group, item: i?.name ?? l.item }
+  })
+  const { groups, items, ids } = places(rows, household, named.map((l) => ({ group: l.group, item: l.item, income: isIncome(l.group), carries: !isIncome(l.group) && l.left !== 0, opening: opens && !isIncome(l.group) ? l.left : 0 })))
+  const made = new Set(items.map((i) => i.id)), ops: Op[] = [...groups.map((g) => put('budget_groups', g)), ...items.map((i) => put('budget_items', i))]
+  const balances: { item: Item; from: number; to: number }[] = [], dropped: { item: Item; left: number }[] = [], seen = new Set<string>()
+  for (const l of named) {
+    const item = ids.get(nameKey(l.group, l.item))!, plan = rows.budget_plans.find((p) => p.item_id === item.id && p.month === month)
+    seen.add(item.id)
+    if (plan?.amount !== l.planned) ops.push(planOp(rows, item, month, l.planned))
+    if (!opens || isIncome(l.group) || made.has(item.id)) continue
+    if (item.carries) { if (item.opening !== l.left) { balances.push({ item, from: item.opening, to: l.left }); ops.push(set('budget_items', item.id, { opening: l.left })) } }
+    else if (l.left) dropped.push({ item, left: l.left })
+  }
+  return { ops, opens, groups, items, balances, dropped, missing: rows.budget_items.filter((i) => i.carries && i.opening !== 0 && !seen.has(i.id)) }
+}
+
+/** The same month's transaction file again: adds what's new and re-files EveryDollar rows that moved category. */
+export function refreshOps(rows: Rows, household: string, entries: Entry[]) {
+  const made = importRows(rows, household, entries), items = [...rows.budget_items, ...made.items], groups = [...rows.budget_groups, ...made.groups], now = new Map(rows.transactions.map((t) => [t.id, t]))
+  const moved = entries.flatMap((e) => {
+    const t = now.get(e.id), g = groups.find((x) => x.name.toLowerCase() === e.group.toLowerCase()), i = items.find((x) => x.group_id === g?.id && x.name.toLowerCase() === e.item.toLowerCase())
+    return t && i && t.item_id !== i.id && t.source === 'everydollar' && !t.transfer ? [{ t, to: i }] : []
+  })
+  const months = new Set(entries.map((e) => e.month)), ids = new Set(entries.map((e) => e.id))
+  return { ...made, moved, gone: rows.transactions.filter((t) => t.source === 'everydollar' && months.has(t.month) && !ids.has(t.id)),
+    ops: [...made.groups.map((g) => put('budget_groups', g)), ...made.items.map((i) => put('budget_items', i)), ...made.transactions.map((t) => put('transactions', t)), ...moved.map((m) => set('transactions', m.t.id, { item_id: m.to.id }))] as Op[] }
 }

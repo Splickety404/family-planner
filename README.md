@@ -12,3 +12,7 @@ This repository is public. It must never contain passwords, secret keys, bank ex
 ## Trying changes
 
 `npm run dev`, then open the local address with `?demo` added for made-up data that needs no sign-in. `npm test` checks the repeat rules, offline syncing and database access.
+
+## Updating the budget from this folder
+
+`node tools/budget.mjs` reads the budget and brings in EveryDollar files. It needs the key from `supabase/migrations/0010_budget_door.sql`, kept in `private/budget.key`. It shows what would change, and saves only with `--save`.
