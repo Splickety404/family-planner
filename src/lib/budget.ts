@@ -95,6 +95,16 @@ export function planOp(rows: Rows, item: Item, month: string, amount: number): O
   return old ? set('budget_plans', old.id, { amount }) : put('budget_plans', { id: planId(item.id, month), household_id: item.household_id, item_id: item.id, month, amount } satisfies Plan)
 }
 
+/**
+ * What one tap sends to Overflow: the money left, taken from this month's plan first, then from any Overflow added this month.
+ * A fund keeps what it saved in earlier months. An ordinary category in a finished month has already given its money back.
+ */
+export function spare(l: Line, over: boolean): { plan: number; move: number } {
+  if (l.left <= 0 || (over && !l.item.carries)) return { plan: 0, move: 0 }
+  const plan = Math.min(l.left, l.planned)
+  return { plan, move: Math.min(l.left - plan, Math.max(0, l.moved)) }
+}
+
 /** Fills categories that have no plan yet this month from the month before. */
 export const copyPlan = (rows: Rows, month: string): Op[] => {
   const last = addMonths(month, -1), done = new Set(rows.budget_plans.filter((p) => p.month === month).map((p) => p.item_id))

@@ -21,7 +21,7 @@ export function ItemOptions({ income, keep }: { income?: boolean; keep?: string 
   })
 }
 
-const moveOp = (a: AppState, item_id: string, month: string, amount: number): Op =>
+export const moveOp = (a: AppState, item_id: string, month: string, amount: number): Op =>
   put('budget_moves', { id: newId(), household_id: a.home.id, item_id, month, amount, made_at: new Date().toISOString() } satisfies Move)
 
 export const TxRow = ({ t }: { t: Tx }) => {

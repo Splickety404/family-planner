@@ -1,7 +1,7 @@
 // Overflow, carry-over balances and the EveryDollar import. Made-up numbers only.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addMonths, cents, copyPlan, heirs, money, monthView, placeItem, removeGroup, removeItem, suggest, typedPlan, typical } from '../src/lib/budget.ts'
+import { addMonths, cents, copyPlan, heirs, money, monthView, placeItem, removeGroup, removeItem, spare, suggest, typedPlan, typical } from '../src/lib/budget.ts'
 import { importRows, parseCsv, planRows, readFile } from '../src/lib/budgetImport.ts'
 import { apply, inverse } from '../src/lib/changes.ts'
 import { Store } from '../src/lib/store.ts'
@@ -179,4 +179,19 @@ test('a dragged category lands where it was dropped, and hidden ones keep their 
 test('a typed amount sets the plan, and a plus or minus changes it', () => {
   assert.deepEqual(['500', '$1,234.50', '+25', '- 25.50', '-100', '0'].map((x) => typedPlan(x, 10000)), [50000, 123450, 12500, 7450, 0, 0])
   for (const bad of ['-100.01', 'abc', '', '+', '1.234', '5+5', '--5']) assert.equal(typedPlan(bad, 10000), null, bad)
+})
+
+test('sending what is left to Overflow empties the category, but never a fund\'s earlier savings', () => {
+  const line = (rows, id, month, today) => view(rows, month, today).lines.find((l) => l.item.id === id)
+  const rows = base({ transactions: [tx('food', -20000)] }), food = line(rows, 'food'), before = view(rows).overflow
+  assert.deepEqual(spare(food, false), { plan: 40000, move: 0 })
+  const sent = structuredClone(rows); sent.budget_plans.find((p) => p.item_id === 'food' && p.month === JAN).amount -= 40000
+  assert.equal(view(sent).overflow, before + 40000); assert.equal(line(sent, 'food').left, 0); assert.equal(line(sent, 'food').planned, 20000)
+  assert.deepEqual(spare(line(sent, 'food'), false), { plan: 0, move: 0 })
+  const l = (x, carries = false) => ({ item: { carries }, planned: 0, moved: 0, carried: 0, spent: 0, left: 0, ...x })
+  assert.deepEqual(spare(l({ planned: 5000, carried: 90000, left: 95000 }, true), false), { plan: 5000, move: 0 })
+  assert.deepEqual(spare(l({ carried: 90000, left: 90000 }, true), false), { plan: 0, move: 0 })
+  assert.deepEqual(spare(l({ planned: 5000, moved: 3000, left: 8000 }), false), { plan: 5000, move: 3000 })
+  assert.deepEqual(spare(l({ planned: 5000, left: -100 }), false), { plan: 0, move: 0 })
+  assert.deepEqual(spare(l({ planned: 5000, left: 5000 }), true), { plan: 0, move: 0 }) // a finished month already gave it back
 })

@@ -1,9 +1,9 @@
-import { Fragment, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode, type RefObject } from 'react'
-import { addMonths, copyPlan, money, monthOf, monthView, placeItem, planOp, typedPlan } from '../lib/budget.ts'
+import { Fragment, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode, type RefObject } from 'react'
+import { addMonths, copyPlan, money, monthOf, monthView, placeItem, planOp, spare, typedPlan, type Line } from '../lib/budget.ts'
 import { set as change } from '../lib/changes.ts'
 import { byPlace, useApp } from '../ui/app.ts'
 import type { Item } from '../lib/types.ts'
-import { monthName, TxRow } from '../ui/budget.tsx'
+import { monthName, moveOp, TxRow } from '../ui/budget.tsx'
 import { useDrag } from '../ui/drag.ts'
 import { ToSort, toSortCount } from '../ui/receipts.tsx'
 import { Top } from '../ui/bits.tsx'
@@ -23,17 +23,19 @@ function Columns({ box, children }: { box: RefObject<HTMLDivElement | null>; chi
 
 /** `used` is money spent, or received for income. `rest` is what remains, or null when nothing more is expected. */
 type Amounts = { used: number; rest: number | null; of: number; income?: boolean; past?: boolean }
-type CatProps = Amounts & { item: Item; planned: number; lifted: boolean; typing: boolean; onPick: (e: PointerEvent<HTMLElement>) => void; open: () => void; start?: () => void; done: (to: number | null, next: 0 | 1 | -1) => void }
+type CatProps = Amounts & { item: Item; planned: number; /** Money one tap can send to Overflow. */ extra?: number; send?: () => void; lifted: boolean; typing: boolean; onPick: (e: PointerEvent<HTMLElement>) => void; open: () => void; start?: () => void; done: (to: number | null, next: 0 | 1 | -1) => void }
 /** Two lines: the name, then a bar holding what's spent and what remains, with the planned amount beside it. */
-function Cat({ item, planned, used, rest, of, income, past, lifted, typing, onPick, open, start, done }: CatProps) {
+function Cat({ item, planned, extra = 0, send, used, rest, of, income, past, lifted, typing, onPick, open, start, done }: CatProps) {
   const over = !income && (rest ?? 0) < 0, fund = item.carries && !income, verb = income ? 'received' : 'spent'
   const says = [item.name + (fund ? ' (fund)' : ''), `${money(used)} ${verb}`, ...(past ? [] : [rest !== null && (income ? `${money(rest)} still to come` : over ? `${money(-rest)} over` : `${money(rest)} remaining`), `${money(planned)} planned`])].filter(Boolean).join(', ')
-  const name = <span className="name"><span>{item.name}</span>{fund && <span className="fund" title="Fund: what’s left carries over"><Icon name="piggy" /></span>}</span>
+  const edit = typing && !!start, title = <><span>{item.name}</span>{fund && <span className="fund" title="Fund: what’s left carries over"><Icon name="piggy" /></span>}</>
+  const name = edit ? <span className="name">{title}</span> : <button className="name" aria-label={says}>{title}</button>
   const inside = past ? <span className="row sp">{name}<b className="num">{money(used)}</b></span> : <>{name}<span className="line num">
-    <span className={'meter' + (over ? ' over' : income ? ' in' : '')}><i style={{ width: `${over ? 100 : of > 0 ? Math.max(0, Math.min(100, used / of * 100)) : 0}%` }} /><span title={income ? 'Received' : 'Spent'}>{money(used)}</span>{rest !== null && <span title={income ? 'Still to come' : over ? 'Over' : 'Remaining'}>{money(rest)}</span>}</span>
-    {typing && start ? <PlanBox item={item} planned={planned} done={done} /> : <b title="Planned">{money(planned)}</b>}</span></>
+    <span className={'meter' + (over ? ' over' : income ? ' in' : '')}><i style={{ '--w': `${over ? 100 : of > 0 ? Math.max(0, Math.min(100, used / of * 100)) : 0}%` } as CSSProperties} /><span title={income ? 'Received' : 'Spent'}>{money(used)}</span>{rest !== null && <span title={income ? 'Still to come' : over ? 'Over' : 'Remaining'}>{money(rest)}</span>}
+      {extra > 0 && !edit && <button className="send" title={`Send ${money(extra)} to Overflow`} aria-label={`Send ${money(extra)} from ${item.name} to Overflow`} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); send?.() }}><Icon name="up" /></button>}</span>
+    {edit ? <PlanBox item={item} planned={planned} done={done} /> : <b title="Planned">{money(planned)}</b>}</span></>
   return <div className={'cat' + (lifted ? ' lifted' : '')} data-item={item.id} onPointerDown={typing ? undefined : onPick}>
-    {typing && start ? <div className="main">{inside}</div> : <button className="main" aria-label={says} onClick={start ?? open}>{inside}</button>}
+    <div className="main" onClick={edit ? undefined : start ?? open}>{inside}</div>
     <button className="ib dots" title="More" aria-label={`More for ${item.name}`} onPointerDown={(e) => e.stopPropagation()} onClick={open}><Icon name="more" /></button>
   </div>
 }
@@ -79,6 +81,10 @@ export function Budget({ month, setMonth }: { month: string; setMonth: (m: strin
       if (to !== null) a.run([planOp(rows, i, month, to)], `${i.name} is now ${money(to)}`)
     },
   })
+  const send = (l: Line) => {
+    const s = spare(l, v.over), extra = s.plan + s.move
+    return { extra, send: () => a.run([...(s.plan ? [planOp(rows, l.item, month, l.planned - s.plan)] : []), ...(s.move ? [moveOp(a, l.item.id, month, -s.move)] : [])], `${money(extra)} from ${l.item.name} sent to Overflow`) }
+  }
   const copier = (rest: string) => <button className="btn" onClick={() => a.run(copy, `Copied ${copy.length} amounts from ${monthName(last)}`)}>Copy {rest}{monthName(last)}’s plan</button>
   const waiting = txs.filter((t) => !t.item_id && !t.transfer)
   return <>
@@ -109,7 +115,7 @@ export function Budget({ month, setMonth }: { month: string; setMonth: (m: strin
         if (!inc.length && !lines.length && (v.history || rows.budget_items.some((i) => i.group_id === g.id))) return null
         return <section className={'card' + (spot && kind(item(spot.id)?.group_id) !== g.income ? ' closed' : '')} key={g.id} data-group={g.id}><div className="row sp"><button className="gname" onClick={() => a.open({ kind: 'budgetGroup', id: g.id })}><h3>{g.name}</h3></button><button className="ib" title="Edit or delete group" aria-label={`Edit or delete ${g.name}`} onClick={() => a.open({ kind: 'budgetGroup', id: g.id })}><Icon name="edit" /></button><button className="ib" title="Add a category" aria-label={`Add a category to ${g.name}`} onClick={() => a.open({ kind: 'budgetItem', id: null, group: g.id })}><Icon name="plus" /></button></div>
           {inc.map((l) => <Fragment key={l.item.id}>{gap(g.id, l.item.id)}<Cat {...row(l.item)} income past={v.history} planned={l.planned} used={l.received} rest={l.planned > l.received ? l.planned - l.received : null} of={l.planned} /></Fragment>)}
-          {lines.map((l) => <Fragment key={l.item.id}>{gap(g.id, l.item.id)}<Cat {...row(l.item)} past={v.history} planned={l.planned} used={l.spent} rest={l.left} of={l.carried + l.planned + l.moved} /></Fragment>)}
+          {lines.map((l) => <Fragment key={l.item.id}>{gap(g.id, l.item.id)}<Cat {...row(l.item)} {...(!v.history && send(l))} past={v.history} planned={l.planned} used={l.spent} rest={l.left} of={l.carried + l.planned + l.moved} /></Fragment>)}
           {gap(g.id, null)}
           {!inc.length && !lines.length && spot?.group !== g.id && <p className="soft sm">No categories yet.</p>}</section>
       })}</Columns>
