@@ -135,8 +135,10 @@ export function plan(incoming: Incoming[], seen: Seen[], txs: Tx[], o: { complet
 }
 
 /** SimpleFIN's messages, in words that say what to do. */
-export function explain(status: number): string {
-  if (status === 402) return 'SimpleFIN says a payment is due. Sign in to SimpleFIN to renew it.'
+export function explain(status: number, when = '', body?: unknown): string {
+  // Its own words, when it sends any, say more than the code does.
+  const own = problems((body as { errlist?: unknown } | null)?.errlist, new Map())
+  if (status === 402) return `SimpleFIN refused the check${when && ' on ' + when} and gave “payment required” as the reason.${own ? ` It said: ${own}` : ''} If your SimpleFIN account looks fine, tap Check now.`
   if (status === 403) return 'SimpleFIN no longer accepts this connection. Disconnect it here, then connect again with a new setup token.'
   return `SimpleFIN had a problem (${status}). The next check will try again.`
 }

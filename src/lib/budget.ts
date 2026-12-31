@@ -1,5 +1,5 @@
 // The budget's arithmetic. All amounts are whole cents; months are written as their first day.
-import { idFrom, put, set } from './changes.ts'
+import { del, idFrom, put, set } from './changes.ts'
 import type { Item, Op, Plan, Rows, Tx } from './types.ts'
 
 export const monthOf = (day: string) => day.slice(0, 7) + '-01'
@@ -137,4 +137,30 @@ export function suggest(rows: Rows, merchant: string): string | null {
   const past = rows.transactions.filter((t) => t.item_id && open.has(t.item_id) && merchantKey(t.merchant) === key).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 10)
   for (const t of past) add(count, t.item_id!, 1)
   return [...count].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null
+}
+
+/** Categories that can take over another's history without changing any totals: same kind, same carry-over choice. */
+export function heirs(rows: Rows, item: Item): Item[] {
+  const income = (i: Item) => rows.budget_groups.find((g) => g.id === i.group_id)?.income ?? false
+  return rows.budget_items.filter((i) => i.id !== item.id && !i.hidden && i.carries === item.carries && income(i) === income(item))
+}
+/** Deletes a category. With `to`, its transactions, plans, Overflow and balance move there first. */
+export function removeItem(rows: Rows, item: Item, to?: Item): Op[] {
+  const plans = rows.budget_plans.filter((p) => p.item_id === item.id), moves = rows.budget_moves.filter((m) => m.item_id === item.id)
+  if (!to) return [...plans.map((p) => del('budget_plans', p.id)), ...moves.map((m) => del('budget_moves', m.id)), del('budget_items', item.id)]
+  return [
+    ...rows.transactions.flatMap((t) => t.item_id === item.id || t.suggested_id === item.id ? [set('transactions', t.id, { ...(t.item_id === item.id && { item_id: to.id }), ...(t.suggested_id === item.id && { suggested_id: to.id }) })] : []),
+    ...moves.map((m) => set('budget_moves', m.id, { item_id: to.id })),
+    ...plans.flatMap((p) => {
+      const has = rows.budget_plans.find((x) => x.item_id === to.id && x.month === p.month)
+      return has ? [...(p.amount ? [set('budget_plans', has.id, { amount: has.amount + p.amount })] : []), del('budget_plans', p.id)] : [set('budget_plans', p.id, { item_id: to.id })]
+    }),
+    ...(item.carries && item.opening ? [set('budget_items', to.id, { opening: to.opening + item.opening })] : []),
+    del('budget_items', item.id),
+  ]
+}
+/** Deletes a group after moving its categories to the end of another. */
+export function removeGroup(rows: Rows, id: string, to?: string): Op[] {
+  const place = Math.max(-1, ...rows.budget_items.filter((i) => i.group_id === to).map((i) => i.position)) + 1
+  return [...(to ? rows.budget_items.filter((i) => i.group_id === id).sort((a, b) => a.position - b.position).map((i, n) => set('budget_items', i.id, { group_id: to, position: place + n })) : []), del('budget_groups', id)]
 }

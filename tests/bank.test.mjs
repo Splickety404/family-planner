@@ -1,7 +1,7 @@
 // Bringing in bank transactions: nothing twice, nothing lost, transfers not counted. Made-up purchases only.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { cents, dayOf, fromToken, plan, problems, read, storeName, trusted } from '../supabase/functions/bank-sync/plan.ts'
+import { cents, dayOf, explain, fromToken, plan, problems, read, storeName, trusted } from '../supabase/functions/bank-sync/plan.ts'
 import { suggestions } from '../supabase/functions/sorter/check.ts'
 import { storeKey, usual } from '../src/lib/budget.ts'
 import { A, HELPER, STRANGER, setup } from './helpers.mjs'
@@ -97,6 +97,11 @@ test('only SimpleFIN is ever contacted, and its messages are plain', () => {
   assert.equal(fromToken('%%%'), null)
   assert.equal(problems([], new Map()), null); assert.match(problems([{ code: 'con.auth', conn_id: 'c', msg: 'x' }], new Map([['c', 'Discover']])), /^Discover needs you to sign in/)
   assert.doesNotMatch(problems([{ code: 'act.failed', msg: '<b>Try later' }], new Map()), /</)
+})
+test('a refused check says when it happened and what SimpleFIN said', () => {
+  assert.match(explain(402, 'Jan 5, 6:17 AM'), /on Jan 5, 6:17 AM and gave “payment required”.*Check now/); assert.doesNotMatch(explain(402, 'x', '<html>'), /It said/)
+  assert.match(explain(402, 'x', { errlist: [{ code: 'gen.', msg: 'Subscription lapsed' }] }), /It said: Subscription lapsed/)
+  assert.match(explain(500), /\(500\)/)
 })
 test('the bank connection is hidden, and helpers can’t see accounts', async () => {
   const { db, as, h } = await setup()

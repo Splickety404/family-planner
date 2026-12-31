@@ -11,21 +11,23 @@ const RECENT = 'Checked within the last hour. Banks update about once a day.'
 type Account = { id?: unknown; name?: unknown; conn_id?: unknown; currency?: unknown; balance?: unknown; 'balance-date'?: unknown; transactions?: unknown }
 type Answer = { errlist?: unknown; connections?: { conn_id?: unknown; name?: unknown; org_name?: unknown }[]; accounts?: Account[] }
 
-async function ask(address: string, query: Record<string, string>): Promise<Answer | number> {
+async function ask(address: string, query: Record<string, string>): Promise<Answer | { status: number; body?: unknown }> {
   const u = trusted(address)
-  if (!u) return 403
+  if (!u) return { status: 403 }
   const auth = btoa(decodeURIComponent(u.username) + ':' + decodeURIComponent(u.password))
   u.username = u.password = ''
   const r = await fetch(`${u.href.replace(/\/$/, '')}/accounts?${new URLSearchParams({ version: '2', ...query })}`, { headers: { authorization: 'Basic ' + auth }, signal: AbortSignal.timeout(60000) }).catch(() => null)
-  return !r ? 503 : r.ok ? await r.json().catch(() => 502) : r.status
+  if (!r) return { status: 503 }
+  const body = await r.json().catch(() => null)
+  return !r.ok ? { status: r.status, body } : body ?? { status: 502 }
 }
 
 async function check(household: string, scheduled: boolean): Promise<string> {
   const day = (k: string) => sql`to_char(${sql(k)}, 'YYYY-MM-DD')`
-  const [a] = await sql`select b.url, b.asked_at > now() - interval '55 minutes' as recent, l.synced_at, to_char(l.starts_on, 'YYYY-MM-DD') as starts, coalesce(h.time_zone, 'America/Chicago') as zone
+  const [a] = await sql`select b.url, b.asked_at > now() - case when l.problem is null then interval '55 minutes' else interval '10 minutes' end as recent, l.problem, l.synced_at, to_char(l.starts_on, 'YYYY-MM-DD') as starts, coalesce(h.time_zone, 'America/Chicago') as zone
     from private.bank_access b join public.bank_links l on l.id = b.household_id join public.households h on h.id = b.household_id where b.household_id = ${household}`
   if (!a) return 'No bank is connected.'
-  if (a.recent && a.synced_at && !scheduled) return RECENT
+  if (a.recent && a.synced_at && !scheduled) return a.problem ? 'Checked in the last ten minutes. Try again shortly.' : RECENT
   const zone = a.zone as string, today = new Date().toLocaleDateString('en-CA', { timeZone: zone }), back = (n: number) => new Date(Date.parse(today) - n * 864e5).toISOString().slice(0, 10)
   const active = (await sql`select id from public.bank_accounts where household_id = ${household} and active`).length > 0
   // SimpleFIN gives at most 90 days at a time. Looking well back catches anything a bank reports late.
@@ -33,7 +35,7 @@ async function check(household: string, scheduled: boolean): Promise<string> {
   await sql`update private.bank_access set asked_at = now() where household_id = ${household}`
   const got = await ask(a.url, active ? { pending: '1', 'start-date': String(Date.parse(from) / 1000 - 86400) } : { 'balances-only': '1' })
   const fail = async (problem: string) => { await sql`update public.bank_links set problem = ${problem} where id = ${household}`; return problem }
-  if (typeof got === 'number') return fail(explain(got))
+  if ('status' in got) { console.error('SimpleFIN answered', got.status); return fail(explain(got.status, new Date().toLocaleString('en-US', { timeZone: zone, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }), got.body)) }
 
   const conn = new Map((got.connections ?? []).map((c) => [String(c.conn_id), String(c.org_name || c.name || '').slice(0, 80)]))
   const list = (got.accounts ?? []).filter((x) => x.id && (x.currency ?? 'USD') === 'USD').map((x) => ({ raw: x, remote_key: `${x.conn_id ?? ''}|${x.id}`, bank: conn.get(String(x.conn_id)) ?? '', name: String(x.name ?? 'Account').replace(/\s+/g, ' ').trim().slice(0, 100), balance: cents(x.balance), at: Number(x['balance-date']) || null }))

@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { addMonths, cents, merchantKey, money, monthOf, monthView, planOp, suggest, typical, type Line } from '../lib/budget.ts'
+import { addMonths, cents, merchantKey, money, monthOf, monthView, heirs, planOp, removeGroup, removeItem, suggest, typical, type Line } from '../lib/budget.ts'
 import { importRows, planRows, readFile, type FileResult } from '../lib/budgetImport.ts'
 import { del, newId, put, set as change } from '../lib/changes.ts'
 import { fmt, shortDate } from '../lib/dates.ts'
@@ -72,7 +72,7 @@ export function ItemSheet({ id, month }: { id: string; month: string }) {
       {error && <p role="alert" className="error">{error}</p>}
       <div className="row sp"><h3>{monthName(month)}</h3><button className="btn" onClick={() => a.open({ kind: 'tx', tx: null, month, item: id })}><Icon name="plus" /> Add</button></div>
       <div>{txs.map((t) => <TxRow key={t.id} t={t} />)}{!txs.length && <p className="soft">Nothing recorded yet.</p>}</div>
-      <button className="btn" onClick={() => a.open({ kind: 'budgetItem', id })}>Edit category</button>
+      <button className="btn" onClick={() => a.open({ kind: 'budgetItem', id })}>Edit or delete category</button>
     </Dialog>
   )
 }
@@ -88,9 +88,9 @@ const Order = ({ go }: { go: (by: number) => void }) => <div className="row"><bu
 
 export function BudgetItemForm({ id, group }: { id: string | null; group?: string }) {
   const a = useApp(), old = a.rows.budget_items.find((i) => i.id === id), start = a.home.budget_start
-  const [name, setName] = useState(old?.name ?? ''), [groupId, setGroup] = useState(old?.group_id ?? group ?? ''), [carries, setCarries] = useState(old?.carries ?? false)
+  const [name, setName] = useState(old?.name ?? ''), [groupId, setGroup] = useState(old?.group_id ?? group ?? byPlace(a.rows.budget_groups).find((g) => !g.income)?.id ?? ''), [carries, setCarries] = useState(old?.carries ?? false)
   const [opening, setOpening] = useState(old?.opening ? plain(old.opening) : ''), [error, setError] = useState('')
-  const income = a.rows.budget_groups.find((g) => g.id === groupId)?.income ?? false, used = a.rows.transactions.some((t) => t.item_id === id)
+  const income = a.rows.budget_groups.find((g) => g.id === groupId)?.income ?? false, count = a.rows.transactions.filter((t) => t.item_id === id).length
   function save(e: FormEvent) {
     e.preventDefault()
     const balance = opening.trim() ? cents(opening) : 0, n = name.trim()
@@ -111,15 +111,44 @@ export function BudgetItemForm({ id, group }: { id: string | null; group?: strin
       {error && <p role="alert" className="error">{error}</p>}
       <button className="btn p">Save category</button>
       {old && <><Order go={(by) => a.run(shift('budget_items', a.rows.budget_items.filter((i) => i.group_id === old.group_id && !i.hidden), old.id, by))} />
-        {used ? <><button type="button" className="btn d" onClick={() => { a.run([change('budget_items', old.id, { hidden: !old.hidden })], old.hidden ? `${old.name} is back` : `${old.name} hidden. Its history is kept.`); a.close() }}>{old.hidden ? 'Show category again' : 'Hide category'}</button></>
-          : <button type="button" className="btn d" onClick={() => { a.run([...a.rows.budget_plans.filter((p) => p.item_id === id).map((p) => del('budget_plans', p.id)), ...a.rows.budget_moves.filter((m) => m.item_id === id).map((m) => del('budget_moves', m.id)), del('budget_items', old.id)], `${old.name} deleted`); a.close() }}>Delete category</button>}</>}
+        <button type="button" className="btn" onClick={() => { a.run([change('budget_items', old.id, { hidden: !old.hidden })], old.hidden ? `${old.name} is back` : `${old.name} hidden. Its history is kept.`); a.close() }}>{old.hidden ? 'Show category again' : 'Hide category'}</button>
+        <DeleteItem item={old} count={count} /></>}
     </form></Dialog>
   )
+}
+
+/** Deleting a category with history asks where that history should go, so no money goes missing. */
+function DeleteItem({ item, count }: { item: Item; count: number }) {
+  const a = useApp(), [open, setOpen] = useState(false), [to, setTo] = useState(''), [error, setError] = useState('')
+  const choices = heirs(a.rows, item), moved = a.rows.budget_moves.some((m) => m.item_id === item.id), loses = (item.carries && item.opening !== 0) || moved
+  function go() {
+    const heir = choices.find((i) => i.id === to)
+    if (count && !heir) return setError('Choose a category for its transactions.')
+    a.run(removeItem(a.rows, item, heir), heir ? `${item.name} deleted. Its history is in ${heir.name}.` : `${item.name} deleted`); a.close()
+  }
+  if (!open) return <button type="button" className="btn d" onClick={() => setOpen(true)}>Delete category</button>
+  return <div className="late" style={{ margin: 0, display: 'grid', gap: 12 }}>
+    <h3>Delete {item.name}?</h3>
+    {count || loses ? <>
+      <p>{count ? `It has ${count.toLocaleString()} ${count === 1 ? 'transaction' : 'transactions'}. Choose a category to take ${count === 1 ? 'it' : 'them'}, along with any planned amounts and balance.` : 'It has money in it. Choose a category to take that, or it will be removed too.'} To keep its history separate, hide it instead.</p>
+      <label>Move its history to<select value={to} onChange={(e) => { setTo(e.target.value); setError('') }}><option value="">{count ? 'Choose…' : 'Nowhere, remove it'}</option>
+        {byPlace(a.rows.budget_groups).map((g) => { const list = byPlace(choices.filter((i) => i.group_id === g.id)); return list.length > 0 && <optgroup key={g.id} label={g.name}>{list.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}</optgroup> })}</select></label>
+      <p className="sm">{item.carries ? 'Only categories that carry money over are listed.' : 'Categories that carry money over aren’t listed.'}</p></> : <p>It has no transactions. Any amounts planned for it are removed.</p>}
+    {error && <p role="alert" className="error">{error}</p>}
+    <div className="row wrap"><button type="button" className="btn d" onClick={go}>Yes, delete it</button><button type="button" className="btn" onClick={() => setOpen(false)}>Keep it</button></div></div>
 }
 
 export function GroupForm({ id }: { id: string | null }) {
   const a = useApp(), old = a.rows.budget_groups.find((g) => g.id === id), [name, setName] = useState(old?.name ?? ''), [income, setIncome] = useState(!a.rows.budget_groups.some((g) => g.income))
   const items = a.rows.budget_items.filter((i) => i.group_id === id), hidden = items.filter((i) => i.hidden)
+  const [sure, setSure] = useState(false), [to, setTo] = useState(''), [error, setError] = useState(''), others = byPlace(a.rows.budget_groups.filter((g) => g.id !== id && g.income === old?.income))
+  function remove() {
+    const target = others.find((g) => g.id === to)
+    if (items.length && !target) return setError('Choose a group for its categories.')
+    const names = new Set(a.rows.budget_items.filter((i) => i.group_id === to).map((i) => i.name.toLowerCase())), twice = items.find((i) => names.has(i.name.toLowerCase()))
+    if (twice) return setError(`${target!.name} already has a category called ${twice.name}. Rename one first.`)
+    a.run(removeGroup(a.rows, old!.id, target?.id), target ? `${old!.name} deleted. Its categories are in ${target.name}.` : `${old!.name} deleted`); a.close()
+  }
   return (
     <Dialog title={old ? 'Edit group' : 'New group'}><form className="sh" style={{ padding: 0 }} onSubmit={(e) => {
       e.preventDefault(); const n = name.trim(); if (!n) return
@@ -130,7 +159,12 @@ export function GroupForm({ id }: { id: string | null }) {
       <button className="btn p">Save group</button>
       {old && <Order go={(by) => a.run(shift('budget_groups', a.rows.budget_groups, old.id, by))} />}
       {hidden.length > 0 && <div><h3>Hidden categories</h3>{byPlace(hidden).map((i) => <button type="button" className="li" key={i.id} onClick={() => a.run([change('budget_items', i.id, { hidden: false })], `${i.name} is back`)}><span className="grow">{i.name}</span><span className="soft sm">Show again</span></button>)}</div>}
-      {old && !items.length && <button type="button" className="btn d" onClick={() => { a.run([del('budget_groups', old.id)], `${old.name} deleted`); a.close() }}>Delete group</button>}
+      {old && (!sure ? <button type="button" className="btn d" onClick={() => setSure(true)}>Delete group</button> : <div className="late" style={{ margin: 0, display: 'grid', gap: 12 }}>
+        <h3>Delete {old.name}?</h3>
+        {!items.length ? <p>It has no categories.</p> : !others.length ? <p>There’s no other group to take its categories. Add one first.</p> : <><p>Its {items.length === 1 ? 'category moves' : `${items.length} categories${hidden.length ? `, ${hidden.length} of them hidden,` : ''} move`} to another group and {items.length === 1 ? 'keeps its' : 'keep their'} history.</p>
+          <label>Move {items.length === 1 ? 'it' : 'them'} to<select value={to} onChange={(e) => { setTo(e.target.value); setError('') }}><option value="">Choose…</option>{others.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</select></label></>}
+        {error && <p role="alert" className="error">{error}</p>}
+        <div className="row wrap">{(!items.length || others.length > 0) && <button type="button" className="btn d" onClick={remove}>Yes, delete it</button>}<button type="button" className="btn" onClick={() => setSure(false)}>Keep it</button></div></div>)}
     </form></Dialog>
   )
 }

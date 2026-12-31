@@ -1,9 +1,9 @@
 // Overflow, carry-over balances and the EveryDollar import. Made-up numbers only.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addMonths, cents, copyPlan, money, monthView, suggest, typical } from '../src/lib/budget.ts'
+import { addMonths, cents, copyPlan, heirs, money, monthView, removeGroup, removeItem, suggest, typical } from '../src/lib/budget.ts'
 import { importRows, parseCsv, planRows, readFile } from '../src/lib/budgetImport.ts'
-import { apply } from '../src/lib/changes.ts'
+import { apply, inverse } from '../src/lib/changes.ts'
 import { Store } from '../src/lib/store.ts'
 import { TABLES } from '../src/lib/types.ts'
 import { A, HELPER, STRANGER, setup } from './helpers.mjs'
@@ -134,4 +134,35 @@ test('imported rows fit the real database, even when sent twice', async () => {
   const store = new Store({ fetch: async () => [], send: async () => 'ok', addMany: sent, watch: () => () => {} }, 'u', { get: (k) => box.get(k) ?? null, set: (k, v) => box.set(k, v), remove: (k) => box.delete(k), keys: () => [...box.keys()] })
   for (let i = 0; i < 2; i++) assert.equal(await store.addMany([['budget_groups', made.groups], ['budget_items', made.items], ['transactions', made.transactions]]), true)
   assert.equal((await db.query('select count(*)::int n from public.transactions')).rows[0].n, 5)
+})
+
+test('deleting a category moves its history without changing totals, and can be undone', () => {
+  const rows = base({ transactions: [tx('fun', -9000), tx('save', -100), tx('food', -500), tx(null, -5, { suggested_id: 'fun' })], budget_moves: [move('fun', 3000), move('save', 100)], budget_plans: [plan('pay', 500000), plan('fun', 5000), plan('fun', 700, FEB), plan('save', 200)] })
+  const it = (id) => rows.budget_items.find((i) => i.id === id), ops = removeItem(rows, it('fun'), it('save')), after = apply(rows, ops)
+  assert.deepEqual(heirs(rows, it('fun')).map((i) => i.id), ['save']); assert.deepEqual(heirs(rows, it('food')), []) // never income, or one that doesn't carry over
+  for (const m of [JAN, FEB]) {
+    const was = view(rows, m, '2027-03-02'), now = view(after, m, '2027-03-02'), left = (v) => v.lines.reduce((s, l) => s + l.left, 0)
+    assert.equal(now.overflow, was.overflow); assert.equal(now.planned, was.planned); assert.equal(now.spent, was.spent); assert.equal(left(now), left(was))
+  }
+  for (const t of ['transactions', 'budget_plans', 'budget_moves']) assert.ok(!after[t].some((r) => r.item_id === 'fun' || r.suggested_id === 'fun'), t)
+  const sorted = (r) => Object.fromEntries(TABLES.map((t) => [t, [...r[t]].sort((a, b) => a.id.localeCompare(b.id))]))
+  assert.deepEqual(sorted(apply(after, inverse(rows, ops))), sorted(rows))
+})
+test('deleting a group keeps its categories in another', () => {
+  const rows = base(), after = apply(rows, removeGroup({ ...rows, budget_groups: [...rows.budget_groups, { id: 'new', income: false }] }, 'out', 'new'))
+  assert.deepEqual(after.budget_items.filter((i) => i.group_id === 'new').map((i) => i.position), [0, 1, 2]); assert.ok(!after.budget_groups.some((g) => g.id === 'out'))
+})
+test('deleting works in the real database, one change at a time, and so does undoing it', async () => {
+  const { as, h } = await setup(), id = (n) => `40000000-0000-4000-8000-00000000000${n}`, q = (v) => v === null ? 'null' : `'${String(v).replace(/'/g, "''")}'`
+  const send = async (ops) => { for (const o of ops) await as(A, o.kind === 'insert' ? `insert into public.${o.table} (${Object.keys(o.row)}) values (${Object.values(o.row).map(q)})` : o.kind === 'update' ? `update public.${o.table} set ${Object.entries(o.row).map(([k, v]) => `${k}=${q(v)}`)} where id='${o.id}'` : `delete from public.${o.table} where id='${o.id}'`) }
+  const g = [1, 2].map((n) => ({ id: id(n), household_id: h, name: 'G' + n, income: false, position: n })), i = [3, 4].map((n) => ({ id: id(n), household_id: h, group_id: id(1), name: 'I' + n, carries: true, opening: n, hidden: false, position: n }))
+  const p = [[5, 3, JAN], [6, 4, JAN], [7, 3, FEB]].map(([n, c, month]) => ({ id: id(n), household_id: h, item_id: id(c), month, amount: 10 })), t = [{ id: id(8), household_id: h, item_id: id(3), month: JAN, date: JAN, merchant: 'Shop', amount: -5, account: '', note: '', transfer: false, split_id: null, source: 'app' }]
+  const rows = { ...none, budget_groups: g, budget_items: i, budget_plans: p, transactions: t }
+  await send([['budget_groups', g], ['budget_items', i], ['budget_plans', p], ['transactions', t]].flatMap(([table, l]) => l.map((row) => ({ table, kind: 'insert', id: row.id, row }))))
+  const one = removeItem(rows, i[0], i[1]), mid = apply(rows, one), two = removeGroup(mid, id(1), id(2))
+  await send([...one, ...two])
+  const read = async (sql) => (await as(A, sql)).rows
+  assert.deepEqual(await read(`select name, group_id, opening from public.budget_items`), [{ name: 'I4', group_id: id(2), opening: 7 }]); assert.deepEqual((await read(`select amount from public.budget_plans order by month`)).map((r) => r.amount), [20, 10])
+  await send([...inverse(mid, two), ...inverse(rows, one)])
+  assert.equal((await read(`select item_id from public.transactions`))[0].item_id, id(3)); assert.equal((await read(`select * from public.budget_plans`)).length, 3); assert.equal((await read(`select * from public.budget_groups`)).length, 2)
 })

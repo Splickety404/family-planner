@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { addMonths, copyPlan, money, monthOf, monthView } from '../lib/budget.ts'
 import { idFrom, put, del, set as change } from '../lib/changes.ts'
 import { byPlace, useApp } from '../ui/app.ts'
@@ -8,6 +8,19 @@ import { Top } from '../ui/bits.tsx'
 import { Icon } from '../ui/Icon.tsx'
 
 const Bar = ({ part, of, over }: { part: number; of: number; over?: boolean }) => <div className={'bar' + (over ? ' over' : '')} style={{ margin: '6px 0' }}><i style={{ width: `${over ? 100 : of > 0 ? Math.max(0, Math.min(100, part / of * 100)) : 0}%` }} /></div>
+
+/** On wide screens each group slides up under the one above it. Reading order stays the same. */
+function Columns({ children }: { children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const cards = [...box.current!.children] as HTMLElement[], fit = (c: HTMLElement) => c.style.setProperty('--rows', String(Math.ceil(c.offsetHeight) + 14))
+    cards.forEach(fit)
+    const watch = new ResizeObserver((list) => list.forEach((x) => fit(x.target as HTMLElement)))
+    cards.forEach((c) => watch.observe(c))
+    return () => watch.disconnect()
+  })
+  return <div className="bgrid" ref={box} style={{ marginTop: 12 }}>{children}</div>
+}
 
 export function Budget({ month, setMonth }: { month: string; setMonth: (m: string) => void }) {
   const a = useApp(), { rows, home, today } = a, [show, setShow] = useState<'plan' | 'activity' | 'sort'>('plan'), [find, setFind] = useState('')
@@ -40,19 +53,19 @@ export function Budget({ month, setMonth }: { month: string; setMonth: (m: strin
       {!v.history && !v.set && rows.budget_items.length > 0 && <div className="card" style={{ margin: '12px 0' }}><p>{firstPlan ? `Plan ${monthName(month)} by tapping each category.` : `You’re still planning ${monthName(month)}.`} Once the plan is set, amounts stay put and Overflow covers the surprises.</p>
         <div className="row wrap" style={{ marginTop: 10 }}>{copy.length > 0 && <button className="btn" onClick={() => a.run(copy, `Copied ${copy.length} amounts from ${monthName(last)}`)}>Copy {monthName(last)}’s plan</button>}
           {!firstPlan && <button className="btn p" onClick={() => a.run([put('budget_months', { id: idFrom(home.id + month), household_id: home.id, month })], `${monthName(month)}’s plan is set`)}>Set {monthName(month)}’s plan</button>}</div></div>}
-      <div className="bgrid" style={{ marginTop: 12 }}>{byPlace(rows.budget_groups).map((g) => {
+      <Columns>{byPlace(rows.budget_groups).map((g) => {
         const inc = byItem(v.income.filter((l) => l.item.group_id === g.id && seen(l.item.hidden, l.planned, l.received))), lines = byItem(v.lines.filter((l) => l.item.group_id === g.id && seen(l.item.hidden, l.planned, l.spent, l.moved, l.left)))
         // A group whose categories are all hidden goes away too. A brand new, empty group stays.
         if (!inc.length && !lines.length && (v.history || rows.budget_items.some((i) => i.group_id === g.id))) return null
-        return <section className="card" key={g.id}><div className="row sp"><button className="gname" onClick={() => a.open({ kind: 'budgetGroup', id: g.id })}><h3>{g.name}</h3></button><button className="ib" aria-label={`Add a category to ${g.name}`} onClick={() => a.open({ kind: 'budgetItem', id: null, group: g.id })}><Icon name="plus" /></button></div>
+        return <section className="card" key={g.id}><div className="row sp"><button className="gname" onClick={() => a.open({ kind: 'budgetGroup', id: g.id })}><h3>{g.name}</h3></button><button className="ib" title="Edit or delete group" aria-label={`Edit or delete ${g.name}`} onClick={() => a.open({ kind: 'budgetGroup', id: g.id })}><Icon name="edit" /></button><button className="ib" title="Add a category" aria-label={`Add a category to ${g.name}`} onClick={() => a.open({ kind: 'budgetItem', id: null, group: g.id })}><Icon name="plus" /></button></div>
           {inc.map((l) => <button className="cat" key={l.item.id} onClick={() => a.open({ kind: 'budget', id: l.item.id, month })}><span className="row sp"><span>{l.item.name}</span><b className="num">{v.history ? money(l.received) : `${money(l.received)} of ${money(l.planned)}`}</b></span>{!v.history && <Bar part={l.received} of={l.planned} />}</button>)}
           {lines.map((l) => { const has = l.carried + l.planned + l.moved; return <button className="cat" key={l.item.id} onClick={() => a.open({ kind: 'budget', id: l.item.id, month })}>
             <span className="row sp"><span>{l.item.name}</span><b className={'num' + (!v.history && l.left < 0 ? ' red' : '')}>{v.history ? money(l.spent) : leftText(l)}</b></span>
             {!v.history && <><Bar part={l.spent} of={has} over={l.left < 0} /><span className="soft sm num">{money(l.spent)} spent of {money(has)}{l.item.carries && ', carries over'}</span></>}</button> })}
           {!inc.length && !lines.length && <p className="soft sm">No categories yet.</p>}</section>
-      })}</div>
+      })}</Columns>
       {!rows.budget_groups.length && <div className="card empty"><p>Bring in your EveryDollar records, or add your first group.</p></div>}
-      <div className="row wrap" style={{ marginTop: 16 }}><button className="btn" onClick={() => a.open({ kind: 'budgetGroup', id: null })}><Icon name="plus" /> New group</button><button className="btn" onClick={() => a.open({ kind: 'import', month })}>Import files</button>
+      <div className="row wrap" style={{ marginTop: 16 }}><button className="btn" onClick={() => a.open({ kind: 'budgetGroup', id: null })}><Icon name="plus" /> New group</button>{rows.budget_groups.length > 0 && <button className="btn" onClick={() => a.open({ kind: 'budgetItem', id: null })}><Icon name="plus" /> New category</button>}<button className="btn" onClick={() => a.open({ kind: 'import', month })}>Import files</button>
         {v.set && <button className="btn" onClick={() => a.run(rows.budget_months.filter((m) => m.month === month).map((m) => del('budget_months', m.id)), `You can change ${monthName(month)}’s plan again`)}>Change the plan</button>}</div>
     </>}
   </>
