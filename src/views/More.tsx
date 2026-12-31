@@ -75,7 +75,7 @@ function Backup() {
 export function More() {
   const a = useApp(), [sure, setSure] = useState(false)
   const rows: [string, string, string, Sheet][] = [['person', 'People', 'Everyone the planner keeps track of', { kind: 'people' }], ['palette', 'Colors and symbols', 'For people and event types', { kind: 'look' }], ['tasks', 'Task lists', 'Add, rename or remove lists', { kind: 'lists' }], ['star', 'Holidays', 'Choose which ones appear', { kind: 'holidays' }],
-    ...(a.me.role === 'owner' ? [['budget', 'Card due dates', 'Put payment dates on the calendar', { kind: 'cards' }], ['edit', 'App requests', 'Ask Claude to change the planner', { kind: 'requests' }]] as [string, string, string, Sheet][] : [])]
+    ...(a.me.role === 'owner' ? [['budget', 'Card due dates', 'Put payment dates on the calendar', { kind: 'cards' }], ['edit', 'App requests', 'Ask Claude to change the planner', { kind: 'requests' }], ['heart', 'Love letters', 'Write one, or read them again', { kind: 'letters' }]] as [string, string, string, Sheet][] : [])]
   return <><Top title="More" /><div className="tl">
     <div className="card">{rows.map(([icon, name, about, sheet]) => <button className="li" key={name} onClick={() => a.open(sheet)}><Icon name={icon} /><span className="grow"><b>{name}</b><br /><span className="soft sm">{about}</span></span><Icon name="right" /></button>)}</div>
     <Reminders />

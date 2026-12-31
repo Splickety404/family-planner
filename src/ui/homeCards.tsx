@@ -38,9 +38,10 @@ export const SIMPLE: [key: string, name: string, about: string, section: Section
   ['addEvent', 'Add an event', 'One tap to a new event', 'Shortcuts'],
   ['addTask', 'Add a task', 'One tap to a new task', 'Shortcuts'],
   ['addTx', 'Add a purchase', 'One tap to a new purchase', 'Shortcuts'],
+  ['letters', 'Love letters', 'Write one, or read them again', 'Shortcuts'],
   ['requests', 'App requests', 'Ask Claude to change the planner', 'Shortcuts'],
 ]
-const MONEY = new Set([...SIMPLE.filter((s) => s[3] === 'Budget').map((s) => s[0]), 'addTx', 'requests', 'cat', 'group'])
+const MONEY = new Set([...SIMPLE.filter((s) => s[3] === 'Budget').map((s) => s[0]), 'addTx', 'requests', 'letters', 'cat', 'group'])
 /** Only the household's owners see money. */
 export const allowed = (a: AppState, key: string) => a.me.role === 'owner' || !MONEY.has(parts(key)[0])
 
@@ -79,7 +80,7 @@ export function shown(a: AppState, key: string): Shown | null {
   const [kind, id] = parts(key), { rows, today } = a, tab = (t: string) => () => { location.hash = t }, open = rows.tasks.filter((t) => !t.done_at)
   if (!allowed(a, key)) return null
   const name = SIMPLE.find((s) => s[0] === key)?.[1] ?? ''
-  if (MONEY.has(kind) && kind !== 'addTx' && kind !== 'requests' && !budget(a)) return { name: name || 'Budget', go: tab('budget'), body: () => <Soft>Set up the budget first.</Soft> }
+  if (MONEY.has(kind) && kind !== 'addTx' && kind !== 'requests' && kind !== 'letters' && !budget(a)) return { name: name || 'Budget', go: tab('budget'), body: () => <Soft>Set up the budget first.</Soft> }
   const v = MONEY.has(kind) ? budget(a) : null
   switch (kind) {
     case 'next': return { name, go: tab('calendar'), body: () => {
@@ -145,6 +146,7 @@ export function shown(a: AppState, key: string): Shown | null {
       return { name: g.name, go: tab('budget'), body: (size) => <><Big red={left < 0}>{money(left)}</Big><Meter part={spent} of={left + spent} over={left < 0} /><Soft>{money(spent)} spent of {money(left + spent)}</Soft>
         {size === 2 && byPlace(l.map((x) => ({ ...x, id: x.item.id, position: x.item.position }))).filter((x) => !x.item.hidden).slice(0, 6).map((x) => <Pair key={x.id} name={x.item.name} amount={money(x.left)} red={x.left < 0} />)}</> }
     }
+    case 'letters': { const n = rows.love_letters.filter((l) => l.to_id === a.me.id && !l.opened_at).length, go = () => a.open({ kind: 'letters' }); return { name, go, body: () => <><Soft>{n ? `${count(n, 'sealed letter')} for you` : 'No new letters'}</Soft><button className="btn" onClick={go}><Icon name="heart" /> Write</button></> } }
     case 'requests': { const open = rows.app_requests.filter((r) => r.status !== 'live' && r.status !== 'declined'), ask = open.filter((r) => r.status === 'question').length, go = () => a.open({ kind: 'requests' }); return { name, go, body: () => <><Soft>{ask ? `${count(ask, 'question')} for you` : open.length ? `${open.length} in progress` : 'None waiting'}</Soft><button className="btn" onClick={go}><Icon name="plus" /> Ask</button></> } }
     case 'addEvent': return shortcut(name, 'calendar', () => a.open({ kind: 'eventForm', event: null, date: today }))
     case 'addTask': return shortcut(name, 'tasks', () => a.open({ kind: 'taskForm', task: null, start: { due: today } }))

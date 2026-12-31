@@ -31,6 +31,8 @@ export type Snapshot = { rows: Rows; ready: boolean; waiting: number; online: bo
 
 const CALENDAR = new Set<TableName>(['events', 'event_types', 'members', 'households'])
 const CACHE = 'planner.cache', QUEUE = 'planner.op.'
+/** A love letter being written on this device. */
+export const DRAFT = 'planner.letter'
 const empty = () => Object.fromEntries(TABLES.map((t) => [t, []])) as unknown as Rows
 export const localBox: Box = {
   get: (k) => localStorage.getItem(k), set: (k, v) => localStorage.setItem(k, v),
@@ -39,7 +41,7 @@ export const localBox: Box = {
 /** Who the copy on this device belongs to, if there is one. */
 export const cachedUser = (box: Box = localBox): string | null => { try { return JSON.parse(box.get(CACHE) ?? 'null')?.user ?? null } catch { return null } }
 export const waitingCount = (box: Box = localBox) => box.keys().filter((k) => k.startsWith(QUEUE)).length
-export const forget = (box: Box = localBox) => box.keys().filter((k) => k === CACHE || k.startsWith(QUEUE)).forEach((k) => box.remove(k))
+export const forget = (box: Box = localBox) => box.keys().filter((k) => k === CACHE || k === DRAFT || k.startsWith(QUEUE)).forEach((k) => box.remove(k))
 
 export class Store {
   private base = empty()

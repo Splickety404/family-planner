@@ -11,6 +11,7 @@ import { BudgetItemForm, GroupForm, ImportSheet, ItemSheet, OverflowSheet, TxFor
 import { EventForm, EventSheet, ScopeSheet } from './ui/events.tsx'
 import { CardsSheet, RequestsSheet } from './ui/extras.tsx'
 import { Icon } from './ui/Icon.tsx'
+import { LetterCall, LettersSheet, LetterView, sweethearts } from './ui/letters.tsx'
 import { HolidaySheet, ListsSheet, LookSheet, PeopleSheet, TypeForm } from './ui/settings.tsx'
 import { TaskForm, TaskSheet } from './ui/tasks.tsx'
 import { Budget } from './views/Budget.tsx'
@@ -62,6 +63,7 @@ export function Planner({ remote, userId, signOut }: { remote: Remote; userId: s
         {tab === 'home' ? <Home /> : tab === 'calendar' ? <Calendar view={view} setView={setView} day={day} setDay={setDay} /> : tab === 'tasks' ? <Tasks list={list} setList={setList} /> : tab === 'budget' && owner ? <Budget month={budgetMonth} setMonth={setMonth} /> : <More />}
       </main>
       {tab !== 'more' && <button id="add" onClick={add}><Icon name="plus" />Add</button>}
+      <LetterCall busy={!!sheet} reading={sheet?.kind === 'letter' ? sheet.id : null} />
       {sheet && <SheetView key={JSON.stringify([sheet.kind, 'id' in sheet && sheet.id])} sheet={sheet} day={on} />}
       <div id="toast" role="status" className={toast ? 'on' : ''}><span className="grow">{toast?.text}</span>{toast?.back && toast.back.length > 0 && <button onClick={() => { store.change(toast.back!); setToast(null) }}>Undo</button>}</div>
     </AppContext>
@@ -88,6 +90,8 @@ function SheetView({ sheet: s, day }: { sheet: Sheet; day: string }) {
     case 'tx': return <TxForm tx={s.tx} month={s.month} item={s.item} />
     case 'receipt': return <ReceiptSheet id={s.id} />
     case 'requests': return <RequestsSheet />
+    case 'letters': return <LettersSheet />
+    case 'letter': return <LetterView id={s.id} />
     case 'cards': return <CardsSheet />
     case 'bank': return <BankSheet />
     case 'import': return <ImportSheet month={s.month} />
@@ -99,7 +103,8 @@ function AddSheet({ day }: { day: string }) {
     <button className="tile" onClick={() => a.open({ kind: 'eventForm', event: null, date: day })}><Icon name="calendar" />Event</button>
     <button className="tile" onClick={() => a.open({ kind: 'taskForm', task: null, start: { due: day } })}><Icon name="tasks" />Task</button>
     {a.me.role === 'owner' && <button className="tile" onClick={() => a.open({ kind: 'tx', tx: null, month: monthOf(a.today) })}><Icon name="budget" />Transaction</button>}
-    {a.me.role === 'owner' && <button className="tile" onClick={() => a.open({ kind: 'requests' })}><Icon name="edit" />App request</button>}</div></Dialog>}</AppContext.Consumer>
+    {a.me.role === 'owner' && <button className="tile" onClick={() => a.open({ kind: 'requests' })}><Icon name="edit" />App request</button>}
+    {sweethearts(a).length > 0 && <button className="tile" onClick={() => a.open({ kind: 'letters' })}><Icon name="heart" />Love letter</button>}</div></Dialog>}</AppContext.Consumer>
 }
 
 const asEvent = (g: GoogleEvent): CalEvent => ({

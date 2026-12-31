@@ -11,7 +11,7 @@ export type Sheet =
   | { kind: 'taskForm'; task: Task | null; start?: Partial<Task> }
   | { kind: 'budget'; id: string; month: string } | { kind: 'budgetItem'; id: string | null; group?: string } | { kind: 'budgetGroup'; id: string | null }
   | { kind: 'overflow'; month: string } | { kind: 'tx'; tx: Tx | null; month: string; item?: string } | { kind: 'import'; month: string }
-  | { kind: 'receipt'; id: string } | { kind: 'bank' } | { kind: 'requests' } | { kind: 'cards' }
+  | { kind: 'receipt'; id: string } | { kind: 'bank' } | { kind: 'requests' } | { kind: 'cards' } | { kind: 'letters' } | { kind: 'letter'; id: string }
 
 export type AppState = {
   rows: Rows; home: Household; me: Member; people: Member[]; today: string
