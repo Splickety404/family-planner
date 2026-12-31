@@ -1,7 +1,8 @@
 // Bringing in bank transactions: nothing twice, nothing lost, transfers not counted. Made-up purchases only.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { cents, dayOf, explain, fromToken, plan, problems, read, SLOW, storeName, trusted } from '../supabase/functions/bank-sync/plan.ts'
+import { cents, dayOf, explain, fromToken, lateText, plan, problems, read, SLOW, storeName, trusted, UNREACHED } from '../supabase/functions/bank-sync/plan.ts'
+import { ask } from '../supabase/functions/bank-sync/ask.ts'
 import { suggestions } from '../supabase/functions/sorter/check.ts'
 import { storeKey, usual } from '../src/lib/budget.ts'
 import { A, HELPER, STRANGER, setup } from './helpers.mjs'
@@ -101,7 +102,7 @@ test('only SimpleFIN is ever contacted, and its messages are plain', () => {
 test('a refused check says when it happened and what SimpleFIN said', () => {
   assert.match(explain(402, 'Jan 5, 6:17 AM'), /on Jan 5, 6:17 AM and gave “payment required”.*Check now/); assert.doesNotMatch(explain(402, 'x', '<html>'), /It said/)
   assert.match(explain(402, 'x', { errlist: [{ code: 'gen.', msg: 'Subscription lapsed' }] }), /It said: Subscription lapsed/)
-  assert.match(explain(500), /\(500\)/); assert.match(explain(503, 'Jan 5'), /temporarily unavailable on Jan 5 \(503\)/); assert.match(explain(0, 'Jan 5'), /^SimpleFIN couldn’t be reached on Jan 5, even on a second try\. The next/); assert.match(explain(SLOW, 'Jan 5'), /^SimpleFIN took too long to answer on Jan 5\./)
+  assert.match(explain(500), /\(500\)/); assert.match(explain(503, 'Jan 5'), /temporarily unavailable on Jan 5 \(503\)/); assert.match(explain(0, 'Jan 5'), /^SimpleFIN couldn’t be reached on Jan 5, even on a second try\. The next/); assert.match(explain(SLOW, 'Jan 5'), /up, but took too long with every one of your accounts on Jan 5\./)
 })
 test('the bank connection is hidden, and helpers can’t see accounts', async () => {
   const { db, as, h } = await setup()
@@ -130,4 +131,23 @@ test('the sorter can only suggest categories that exist', () => {
   const ok = new Set(['food'])
   assert.deepEqual(suggestions([{ id: A, category: 'food', amount: 5 }, { id: A, category: null }], ok), [{ id: A, category: 'food' }])
   for (const bad of ['x', [{ id: '1', category: 'food' }], [{ id: A, category: 'nope' }], [null], Array(201).fill({ id: A })]) assert.ok('error' in suggestions(bad, ok))
+})
+
+test('one slow bank doesn’t hold up the others, and nothing private is logged', async () => {
+  const U = 'https://user:hush@beta-bridge.simplefin.org/simplefin', T = { all: 40, each: 40, info: 40, again: 1 }, log = [], old = console.error; console.error = (...x) => log.push(x.join(' '))
+  const hang = (o) => new Promise((_, no) => { const t = setTimeout(() => {}, 5000); o.signal.addEventListener('abort', () => { clearTimeout(t); no(o.signal.reason) }) }), ok = (body, status = 200) => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status })
+  const calls = [], run = (f, ids = ['a', 'b']) => { calls.length = 0; return ask(U, { pending: '1' }, ids, async (url, o) => { const u = new URL(url); calls.push(u); assert.equal(u.username + u.password, ''); return f(u.pathname.endsWith('/info') ? 'info' : u.searchParams.get('account'), o) }, T) }
+  const one = (id) => ok({ errlist: [], accounts: [{ id, conn_id: 'c' }], connections: [{ conn_id: 'c', org_name: 'Bank' }] })
+  try {
+    assert.equal((await run(() => ok({ accounts: [] }))).accounts.length, 0); assert.equal(calls.length, 1) // a normal check asks once
+    const some = await run((id, o) => id === 'a' ? one(id) : id === 'info' ? ok('{}') : hang(o))
+    assert.deepEqual([some.accounts.map((x) => x.id), some.connections.length, some.late], [['a'], 1, ['b']]); assert.ok(calls.filter((u) => u.searchParams.get('account')).every((u) => u.searchParams.get('pending') === '1'))
+    assert.deepEqual((await run((id, o) => id && id !== 'info' ? one(id) : id ? ok('{}') : hang(o))).late, [])
+    assert.equal((await run((id, o) => id === 'info' ? ok('{}') : hang(o))).status, SLOW); assert.equal((await run((_, o) => hang(o))).status, UNREACHED)
+    assert.equal((await run((id, o) => id === 'a' ? ok({ errlist: [] }, 402) : hang(o))).status, 402); assert.equal((await run(() => ok('<html>', 503))).status, 503); assert.equal(calls.length, 1)
+    let n = 0; assert.ok((await run(() => { if (!n++) throw new TypeError('user:hush'); return ok({ accounts: [] }) })).accounts); assert.equal((await run(() => { throw new TypeError('user:hush') })).status, 0)
+    assert.equal((await ask('https://evil.test/', {}, [], () => assert.fail(), T)).status, 403)
+  } finally { console.error = old }
+  assert.ok(log.length && !log.some((l) => /hush|user/.test(l)))
+  assert.equal(lateText([]), null); assert.match(lateText(['Bank Card']), /^SimpleFIN took too long with Bank Card\./)
 })

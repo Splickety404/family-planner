@@ -2,37 +2,12 @@
 // The connection's address stays in the database's private area; the app never receives it.
 import postgres from 'npm:postgres@3.4.7'
 import { cors, reply, signedIn } from '../_shared/google.ts'
-import { cents, explain, fromToken, plan, problems, read, SLOW, trusted, type Incoming, type Seen, type Tx } from './plan.ts'
+import { ask, type Account } from './ask.ts'
+import { cents, explain, fromToken, lateText, plan, problems, read, trusted, type Incoming, type Seen, type Tx } from './plan.ts'
 
 declare const Deno: { env: { get(k: string): string | undefined }; serve(h: (r: Request) => Promise<Response>): void }
 const sql = postgres(Deno.env.get('SUPABASE_DB_URL')!, { prepare: false, max: 2, idle_timeout: 20 })
 const RECENT = 'Checked within the last hour. Banks update about once a day.'
-
-type Account = { id?: unknown; name?: unknown; conn_id?: unknown; currency?: unknown; balance?: unknown; 'balance-date'?: unknown; transactions?: unknown }
-type Answer = { errlist?: unknown; connections?: { conn_id?: unknown; name?: unknown; org_name?: unknown }[]; accounts?: Account[] }
-
-async function ask(address: string, query: Record<string, string>): Promise<Answer | { status: number; body?: unknown }> {
-  const u = trusted(address)
-  if (!u) return { status: 403 }
-  const auth = btoa(decodeURIComponent(u.username) + ':' + decodeURIComponent(u.password))
-  u.username = u.password = ''
-  // SimpleFIN can be slow while it asks the banks. Supabase stops waiting at 150 seconds, so this gives up before that.
-  const stop = AbortSignal.timeout(110000), where = `${u.href.replace(/\/$/, '')}/accounts?${new URLSearchParams({ version: '2', ...query })}`
-  for (let again = false; ; again = true) {
-    try {
-      const r = await fetch(where, { headers: { authorization: 'Basic ' + auth }, signal: stop }), text = await r.text()
-      let body = null
-      try { body = JSON.parse(text) } catch { /* not every refusal comes with details */ }
-      return !r.ok ? { status: r.status, body } : body ?? { status: 502 }
-    } catch (e) {
-      if (stop.aborted) return { status: SLOW }
-      // Only the kind of error is logged, because its text can hold the private address.
-      console.error('SimpleFIN could not be reached:', e instanceof Error ? e.name : 'unknown')
-      if (again) return { status: 0 }
-      await new Promise((ok) => setTimeout(ok, 3000))
-    }
-  }
-}
 
 async function check(household: string, scheduled: boolean): Promise<string> {
   const day = (k: string) => sql`to_char(${sql(k)}, 'YYYY-MM-DD')`
@@ -41,11 +16,12 @@ async function check(household: string, scheduled: boolean): Promise<string> {
   if (!a) return 'No bank is connected.'
   if (a.recent && a.synced_at && !scheduled) return a.problem ? 'Checked in the last ten minutes. Try again shortly.' : RECENT
   const zone = a.zone as string, today = new Date().toLocaleDateString('en-CA', { timeZone: zone }), back = (n: number) => new Date(Date.parse(today) - n * 864e5).toISOString().slice(0, 10)
-  const active = (await sql`select id from public.bank_accounts where household_id = ${household} and active`).length > 0
+  const chosen = await sql`select remote_key, bank, name from public.bank_accounts where household_id = ${household} and active`, active = chosen.length > 0
+  const theirs = (key: string) => key.slice(key.indexOf('|') + 1)
   // SimpleFIN gives at most 90 days at a time. Looking well back catches anything a bank reports late.
   const from = [[a.starts as string, back(85)].sort()[1], back(7)].sort()[0]
   await sql`update private.bank_access set asked_at = now() where household_id = ${household}`
-  const got = await ask(a.url, active ? { pending: '1', 'start-date': String(Date.parse(from) / 1000 - 86400) } : { 'balances-only': '1' })
+  const got = await ask(a.url, active ? { pending: '1', 'start-date': String(Date.parse(from) / 1000 - 86400) } : { 'balances-only': '1' }, chosen.map((x) => theirs(x.remote_key)))
   const fail = async (problem: string) => { await sql`update public.bank_links set problem = ${problem} where id = ${household}`; return problem }
   if ('status' in got) { console.error('SimpleFIN answered', got.status); return fail(explain(got.status, new Date().toLocaleString('en-US', { timeZone: zone, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }), got.body)) }
 
@@ -71,7 +47,8 @@ async function check(household: string, scheduled: boolean): Promise<string> {
         : await tx`insert into public.bank_accounts (household_id, remote_key, bank, name, balance, balance_at) values (${household}, ${x.remote_key}, ${x.bank}, ${x.name}, ${x.balance}, ${at}) returning id, active`
       if (row.active) ids.set(x.remote_key, row.id)
     }
-    const names = new Map(list.flatMap((x) => [[String(x.raw.id), `${x.bank} ${x.name}`.trim()] as const])), said = problems(errors, new Map([...names, ...conn]))
+    const names = new Map(list.flatMap((x) => [[String(x.raw.id), `${x.bank} ${x.name}`.trim()] as const])), late = (got.late ?? []).flatMap((id) => chosen.filter((x) => theirs(x.remote_key) === id).map((x) => `${x.bank} ${x.name}`.trim()))
+    const said = [lateText(late), problems(errors, new Map([...names, ...conn]))].filter(Boolean).join(' ') || null
     if (!active) { await tx`update public.bank_links set problem = ${said} where id = ${household}`; return list.length ? 'Choose which accounts to bring in.' : 'SimpleFIN didn’t list any accounts.' }
 
     const using = list.filter((x) => ids.has(x.remote_key))
