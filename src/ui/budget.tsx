@@ -52,11 +52,12 @@ export function ItemSheet({ id, month }: { id: string; month: string }) {
     <Dialog title={item.name}>
       <dl className="sums num">
         {line && item.carries && !v.history && <><dt>From earlier months</dt><dd>{money(line.carried)}</dd></>}
-        {!v.history && <><dt>Planned</dt><dd>{money(planned)}</dd></>}
+        {!v.history && <><dt>{inc ? 'Monthly amount' : 'Planned'}</dt><dd>{money(planned)}</dd></>}
         {line && line.moved !== 0 && <><dt>{line.moved > 0 ? 'From Overflow' : 'Given to Overflow'}</dt><dd>{money(line.moved)}</dd></>}
         <dt>{inc ? 'Received' : 'Spent'}</dt><dd>{money(inc ? inc.received : line!.spent)}</dd>
         {line && !v.history && <><dt><b>{line.left < 0 ? 'Over by' : 'Left'}</b></dt><dd className={line.left < 0 ? 'red' : ''}><b>{money(Math.abs(line.left))}</b></dd></>}
       </dl>
+      {inc && !v.history && <p className="soft sm">{planned ? 'The budget counts this monthly amount, whatever the paychecks come to.' : 'With no monthly amount, the budget counts what arrives.'}</p>}
       {!v.history && (!v.set ? <>
         <Money label={planned ? 'Add, subtract or set the plan' : 'Planned amount'} value={text} set={setText} />
         <div className="row wrap">{planned > 0 && <><button className="btn" onClick={act((c) => save(planned + c))}>Add</button><button className="btn" onClick={act((c) => save(planned - c))}>Subtract</button></>}
@@ -151,7 +152,7 @@ export function OverflowSheet({ month }: { month: string }) {
   }
   return (
     <Dialog title="Use Overflow">
-      <p>{monthName(month)} has <b className="num">{money(v.overflow)}</b> of Overflow.{v.stillToCome > 0 && <span className="soft"> {money(v.stillToCome)} of planned income hasn’t arrived yet.</span>}</p>
+      <p>{monthName(month)} has <b className="num">{money(v.overflow)}</b> of Overflow.{v.expected !== v.received && <span className="soft"> It’s based on your monthly income, not the {money(v.received)} that {v.over ? 'arrived' : 'has arrived so far'}.</span>}</p>
       <form className="sh" style={{ padding: 0 }} onSubmit={save} noValidate>
         {parts.map((p, i) => <div className="two" key={i}><label>Category<select value={p.item} onChange={(e) => edit(i, { item: e.target.value })}><option value="">Choose…</option><ItemOptions income={false} /></select></label><Money label="Amount" value={p.text} set={(text) => edit(i, { text })} /></div>)}
         <div className="row sp wrap"><button type="button" className="btn" onClick={() => setParts([...parts, { item: '', text: left > 0 ? plain(left) : '' }])}><Icon name="plus" /> Another category</button><span className={'num ' + (left < 0 ? 'red' : 'soft')}>{money(Math.abs(left))} {left < 0 ? 'too much' : 'stays in Overflow'}</span></div>

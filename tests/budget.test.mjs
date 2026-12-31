@@ -25,12 +25,24 @@ test('Overflow is what the plan leaves, and overspending comes out of it', () =>
   assert.equal(v.lines.find((l) => l.item.id === 'food').planned, 60000) // the plan itself never moves
   assert.equal(view(base({ transactions: [tx('food', -70000), tx('food', 15000)] })).overflow, 435000) // a refund restores it
 })
-test('income counts as planned until the month ends, then only what arrived', () => {
-  const rows = base({ transactions: [tx('pay', 200000)] })
-  assert.equal(view(rows).stillToCome, 300000); assert.equal(view(rows).overflow, 435000)
-  assert.equal(view(base({ transactions: [tx('pay', 520000)] })).overflow, 455000)
-  // January is over: 2,000 arrived, 50 went to fun, and nothing was spent on food.
-  assert.equal(view(rows, JAN, '2027-02-02').overflow, 195000)
+test('a salary counts as its monthly amount, during the month and after it ends', () => {
+  for (const got of [0, 200000, 520000]) {
+    const rows = base({ transactions: [tx('pay', got)] })
+    assert.equal(view(rows).expected, 500000); assert.equal(view(rows).received, got); assert.equal(view(rows).overflow, 435000)
+    // January is over: 50 went to fun, and nothing was spent on food.
+    assert.equal(view(rows, JAN, '2027-02-02').overflow, 495000)
+  }
+})
+test('income with no monthly amount counts as it arrives', () => {
+  const rows = base({ transactions: [tx('refund', 1500)] }); rows.budget_items.push(item('refund', 'in'))
+  assert.equal(view(rows).expected, 501500); assert.equal(view(rows).payGap, 0); assert.equal(view(rows, JAN, '2027-02-02').expected, 501500)
+})
+test('paychecks are compared with the monthly amounts over finished months only', () => {
+  const rows = base({ transactions: [tx('pay', 480000), tx('pay', 530000, { month: FEB }), tx('pay', 9999, { month: '2026-12-01' })] }); rows.budget_plans.push(plan('pay', 500000, FEB))
+  assert.equal(view(rows).payGap, 0)
+  assert.equal(view(rows, FEB, '2027-02-10').payGap, -20000) // February is still running
+  assert.equal(view(rows, FEB, '2027-03-01').payGap, 10000); assert.equal(view(rows, JAN, '2027-03-01').payGap, -20000)
+  assert.equal(view(rows, '2026-12-01', '2027-03-01').payGap, 0)
 })
 test('Overflow can go to several categories, and come back', () => {
   const v = view(base({ budget_moves: [move('save', 400000), move('food', 20000), move('fun', -1000)] }))
@@ -46,9 +58,9 @@ test('carry-over categories bring their balance along, including when overspent'
   assert.equal(feb.lines.find((l) => l.item.id === 'save').left, 100000)
   assert.equal(feb.lines.find((l) => l.item.id === 'food').carried, 0)
 })
-test('money is never lost: balances plus Overflow equal what came in minus what went out', () => {
+test('money is never lost: balances plus Overflow, and the paycheck difference, equal what came in minus what went out', () => {
   const rows = base({ transactions: [tx('pay', 480000), tx('food', -65000), tx('fun', -9000), tx(null, -1234), tx(null, -5000, { transfer: true })], budget_moves: [move('save', 90000)] }), v = view(rows, JAN, '2027-02-02')
-  assert.equal(v.overflow + v.lines.filter((l) => l.item.carries).reduce((s, l) => s + l.left, 0), 1000 + 480000 - 65000 - 9000 - 1234)
+  assert.equal(v.overflow + v.payGap + v.lines.filter((l) => l.item.carries).reduce((s, l) => s + l.left, 0), 1000 + 480000 - 65000 - 9000 - 1234)
 })
 test('transfers are ignored, unsorted purchases still count, and old months are history', () => {
   assert.equal(view(base({ transactions: [tx(null, -5000, { transfer: true })] })).overflow, 435000)

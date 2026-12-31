@@ -30,7 +30,8 @@ export function Budget({ month, setMonth }: { month: string; setMonth: (m: strin
     </div> : <>
       <div className={'zero' + (v.overflow < 0 ? ' off' : '')}><div className="row sp wrap"><div><p>{v.history ? 'Income minus spending' : v.overflow < 0 ? 'Short by' : 'Overflow'}</p><p className="num amount">{money(v.history ? v.overflow : Math.abs(v.overflow))}</p></div>
         <dl className="sums num sm"><dt>Income</dt><dd>{money(v.expected)}</dd>{!v.history && <><dt>Planned</dt><dd>{money(v.planned)}</dd></>}<dt>Spent</dt><dd>{money(v.spent)}</dd></dl></div>
-        {!v.history && <>{v.stillToCome > 0 && <p className="sm">Counts {money(v.stillToCome)} of planned income that hasn’t arrived.</p>}
+        {!v.history && <>{v.expected !== v.received && <p className="sm">Uses your monthly income. {money(v.received)} {v.over ? 'arrived' : 'has arrived so far'}.</p>}
+          {v.payGap !== 0 && <p className="sm">Over finished months, paychecks are {money(Math.abs(v.payGap))} {v.payGap > 0 ? 'more' : 'less'} than your monthly income.</p>}
           {v.overspent > 0 && <p className="sm">Overspending has taken {money(v.overspent)}.</p>}
           {v.owed > 0 && <p className="sm">Carry-over categories are {money(v.owed)} over. That isn’t taken out of this amount until you cover it.</p>}
           <button className="btn" style={{ marginTop: 12, background: 'var(--card)' }} onClick={() => a.open({ kind: 'overflow', month })}>Use Overflow</button></>}</div>

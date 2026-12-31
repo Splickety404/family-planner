@@ -25,7 +25,11 @@ export type IncomeLine = { item: Item; planned: number; received: number }
 export type MonthView = {
   month: string; history: boolean; over: boolean; set: boolean
   income: IncomeLine[]; lines: Line[]
-  planned: number; spent: number; received: number; expected: number; stillToCome: number
+  planned: number; spent: number; received: number
+  /** Income the budget uses: the monthly amount for salaries, and what arrived for anything without one. */
+  expected: number
+  /** Paychecks minus monthly salary amounts, over every finished month up to this one. */
+  payGap: number
   /** Overspending in ordinary categories, which comes out of Overflow. */
   overspent: number
   /** Overspending in carry-over categories, which waits for next month unless Overflow covers it. */
@@ -37,8 +41,9 @@ const add = (map: Map<string, number>, key: string, n: number) => map.set(key, (
 
 /**
  * Overflow = income - plans - Overflow already given out - overspending.
- * While a month is running, planned income counts before it arrives. Once it ends, only what
- * arrived counts, and whatever ordinary categories didn't spend comes back.
+ * Salaries count as a twelfth of the year every month, whatever the paychecks come to, so an income
+ * category with a planned amount always counts as that amount. Others, like refunds, count as they arrive.
+ * Once a month ends, whatever ordinary categories didn't spend comes back.
  */
 export function monthView(rows: Rows, start: string | null | undefined, month: string, today: string): MonthView {
   const history = !start || month < start, over = month < monthOf(today)
@@ -61,13 +66,16 @@ export function monthView(rows: Rows, start: string | null | undefined, month: s
   }
   const sum = <T>(list: T[], f: (x: T) => number) => list.reduce((s, x) => s + f(x), 0)
   const plain = lines.filter((l) => !l.item.carries), received = sum(income, (i) => i.received)
-  const expected = over ? received : sum(income, (i) => Math.max(i.planned, i.received))
+  const expected = sum(income, (i) => i.planned > 0 ? i.planned : i.received)
+  const pay = new Map<string, number>(), closed = (m: string) => !history && m >= start! && m <= month && m < monthOf(today)
+  for (const p of rows.budget_plans) if (p.amount > 0 && closed(p.month) && income.some((i) => i.item.id === p.item_id)) pay.set(p.item_id + p.month, -p.amount)
+  for (const t of rows.transactions) if (!t.transfer && t.item_id && pay.has(t.item_id + t.month)) add(pay, t.item_id + t.month, t.amount)
   const overspent = sum(plain, (l) => Math.max(0, -l.left)), unspent = over ? sum(plain, (l) => Math.max(0, l.left)) : 0
   const total = sum(lines, (l) => l.planned), given = sum(lines, (l) => l.moved)
   // Purchases waiting for a category are already gone. Money in might be planned income, so it waits.
   const waiting = sum(unsorted, (t) => Math.min(0, t.amount))
   return {
-    month, history, over, set: rows.budget_months.some((m) => m.month === month), income, lines, planned: total, received, expected, stillToCome: expected - received,
+    month, history, over, set: rows.budget_months.some((m) => m.month === month), income, lines, planned: total, received, expected, payGap: sum([...pay.values()], (n) => n),
     spent: sum(lines, (l) => l.spent) - waiting, overspent, owed: sum(lines.filter((l) => l.item.carries), (l) => Math.max(0, -l.left)), unsorted,
     overflow: history ? received - sum(lines, (l) => l.spent) + waiting : expected - total - given - overspent + unspent + waiting,
   }
