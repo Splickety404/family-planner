@@ -35,7 +35,7 @@ export function demoRemote(): Remote {
     budget_moves: [{ id: newId(), household_id: h, item_id: 'Emergency fund', month: last, amount: 200000, made_at: last }],
     transactions: [buy('Work', 'Alex pay', 320000, last), buy('Clinic', 'Sam pay', 280000, last), buy('Corner Market', 'Groceries', -64000, last), buy('Home Bank', 'Mortgage', -180000, last), buy('Work', 'Alex pay', 160000), buy('Clinic', 'Sam pay', 280000), buy('Home Bank', 'Mortgage', -180000), buy('Corner Market', 'Groceries', -41250), buy('Corner Market', 'Groceries', -12000), buy('Noodle House', 'Takeout', -18940), buy('Toy Shop', 'Gifts', -31000), buy('Fuel Stop', 'Gas', -9600), buy('Hardware Store', null, -4275), buy('Card payment', null, -50000, m, { transfer: true })],
     receipts: [{ id: 'rc', household_id: h, store: 'Corner Market', ref: '77', bought_on: m, total: 41250, question: '', added_at: m, sorted_at: null, lines: [{ name: 'Weekly groceries', code: '1', amount: 38000, item_id: 'Groceries' }, { name: 'Birthday puzzle', code: '2', amount: 3250, item_id: null }] }],
-    bank_links: [], bank_accounts: [],
+    bank_links: [], bank_accounts: [], app_requests: [{ id: 'rq', household_id: h, asked_by: S, text: 'Show birthdays in their own color', status: 'question', reply: 'Should this apply to everyone’s calendar, or only yours?', answer: '', asked_at: new Date().toISOString() }],
     task_steps: [step('Buy tape and paper', true, 0), step('Wrap the kids’ gifts', false, 1), step('Wrap family gifts', false, 2)],
   }
   const w = window as unknown as { demoOffline?: boolean }
@@ -54,6 +54,11 @@ export function demoRemote(): Remote {
       if (first) rows = { ...rows, transactions: [...rows.transactions, buy('Corner Market 0042', null, -5210, m, { ...bank, bank_text: 'CORNER MARKET 0042' }), buy('Bright Toys', null, -2399, m, { ...bank, bank_text: 'BRIGHT TOYS LLC', suggested_id: 'Gifts' }), buy('Mystery Shop', null, -1200, m, { ...bank, pending: true, bank_text: 'MYS SHOP 1' }), buy('Card Payment', null, -30000, m, { ...bank, transfer: true })] }
       rows = { ...rows, bank_links: rows.bank_links.map((l) => ({ ...l, synced_at: now })) }
       return { result: first ? '3 new transactions' : 'Nothing new from the bank' }
+    },
+    async unlinkGoogle() {
+      const own = rows.google_events.map(({ link: _, ...g }) => ev(g.title, g.starts_on, { ...g, id: newId(), type_id: null, member_ids: [], remind_minutes: null }))
+      rows = { ...rows, events: [...rows.events, ...own], google_events: [], households: rows.households.map((x) => ({ ...x, google_calendar_id: null })) }
+      return { unlinked: true, kept: own.length, ends: [] }
     },
     async pages(id) { return pictures.get(id) ?? null },
     async addMany(t, list) { if (w.demoOffline) return false; if (t === 'receipt_files') { for (const f of list as { id: string; pages: string[] }[]) pictures.set(f.id, f.pages); return true } rows = apply(rows, (list as { id: string }[]).map((r) => put(t, r))); return true },

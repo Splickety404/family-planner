@@ -1,22 +1,27 @@
 import { useEffect, useState } from 'react'
 import { set as change } from '../lib/changes.ts'
-import type { PushState } from '../lib/store.ts'
+import type { PushState, Unlinked } from '../lib/store.ts'
 import { useApp, type Sheet } from '../ui/app.ts'
 import { BankCard } from '../ui/bank.tsx'
 import { Top } from '../ui/bits.tsx'
 import { Icon } from '../ui/Icon.tsx'
 
+/** Shown only while the calendar is still linked to Google. */
 function Google() {
-  const a = useApp(), h = a.home, [asked, setAsked] = useState(false)
+  const a = useApp(), h = a.home, [busy, setBusy] = useState(false), [sure, setSure] = useState(false), [said, setSaid] = useState<Unlinked | null>(null)
+  if (said?.unlinked) return (
+    <div className="card" style={{ marginTop: 16, display: 'grid', gap: 10 }}><h3 className="row" style={{ gap: 8 }}><Icon name="calendar" /> Google Calendar is unlinked</h3>
+      <p role="status">{said.kept} {said.kept === 1 ? 'event' : 'events'} from Google {said.kept === 1 ? 'is' : 'are'} now the planner’s own. You can edit or delete any of them here.</p>
+      {!!said.ends?.length && <p className="soft">These repeat in a way the planner can’t, such as “first Monday”, so they were added date by date for the next three years: {[...new Set(said.ends)].join(', ')}.</p>}</div>)
   if (!h.google_calendar_id) return null
-  const when = h.google_synced_at && new Date(h.google_synced_at)
-  const status = h.google_problem ? h.google_problem : when ? `Up to date. Last checked ${when.toLocaleDateString('en-CA') === a.today ? 'at' : 'on'} ${when.toLocaleString('en-US', when.toLocaleDateString('en-CA') === a.today ? { hour: 'numeric', minute: '2-digit' } : { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).toLowerCase()}.` : 'Getting ready. The first copy can take a minute.'
   return (
-    <div className="card" style={{ marginTop: 16 }}>
+    <div className="card" style={{ marginTop: 16, display: 'grid', gap: 10 }}>
       <h3 className="row" style={{ gap: 8 }}><Icon name="calendar" /> Google Calendar</h3>
-      <p className={h.google_problem ? 'error' : 'soft'} role="status" style={{ margin: '6px 0 12px' }}>{status}</p>
-      <p className="soft sm" style={{ marginBottom: 12 }}>Events made here are copied to Google. Events added in Google show here, and can be changed only in Google.</p>
-      <button className="btn" disabled={asked} onClick={() => { a.syncCalendar(); setAsked(true); setTimeout(() => setAsked(false), 5000) }}>{asked ? 'Checking…' : 'Check now'}</button>
+      <p>Move every event into the planner and stop using Google. Events added in Google become the planner’s own, so you can edit them here.</p>
+      <p className="soft sm">Nothing is deleted from Google. Its copies stay there, but they won’t update anymore. The link can’t be turned back on from here.</p>
+      {(said?.problem || h.google_problem) && <p className="error" role="alert">{said?.problem ?? h.google_problem}</p>}
+      {a.me.role === 'owner' && <div className="row wrap">{sure ? <><button className="btn p" disabled={busy} onClick={async () => { setBusy(true); setSaid(await a.unlinkGoogle()); setBusy(false); setSure(false) }}>{busy ? 'Moving your events…' : 'Yes, unlink Google'}</button><button className="btn" disabled={busy} onClick={() => setSure(false)}>Not now</button></>
+        : <button className="btn p" onClick={() => setSure(true)}>Keep events and unlink</button>}</div>}
     </div>
   )
 }
@@ -69,7 +74,8 @@ function Backup() {
 
 export function More() {
   const a = useApp(), [sure, setSure] = useState(false)
-  const rows: [string, string, string, Sheet][] = [['person', 'People', 'Everyone the planner keeps track of', { kind: 'people' }], ['palette', 'Colors and symbols', 'For people and event types', { kind: 'look' }], ['tasks', 'Task lists', 'Add, rename or remove lists', { kind: 'lists' }], ['star', 'Holidays', 'Choose which ones appear', { kind: 'holidays' }]]
+  const rows: [string, string, string, Sheet][] = [['person', 'People', 'Everyone the planner keeps track of', { kind: 'people' }], ['palette', 'Colors and symbols', 'For people and event types', { kind: 'look' }], ['tasks', 'Task lists', 'Add, rename or remove lists', { kind: 'lists' }], ['star', 'Holidays', 'Choose which ones appear', { kind: 'holidays' }],
+    ...(a.me.role === 'owner' ? [['budget', 'Card due dates', 'Put payment dates on the calendar', { kind: 'cards' }], ['edit', 'App requests', 'Ask Claude to change the planner', { kind: 'requests' }]] as [string, string, string, Sheet][] : [])]
   return <><Top title="More" /><div className="tl">
     <div className="card">{rows.map(([icon, name, about, sheet]) => <button className="li" key={name} onClick={() => a.open(sheet)}><Icon name={icon} /><span className="grow"><b>{name}</b><br /><span className="soft sm">{about}</span></span><Icon name="right" /></button>)}</div>
     <Reminders />

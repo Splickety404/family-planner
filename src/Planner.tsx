@@ -9,6 +9,7 @@ import { Dialog } from './ui/bits.tsx'
 import { ReceiptSheet } from './ui/receipts.tsx'
 import { BudgetItemForm, GroupForm, ImportSheet, ItemSheet, OverflowSheet, TxForm } from './ui/budget.tsx'
 import { EventForm, EventSheet, ScopeSheet } from './ui/events.tsx'
+import { CardsSheet, RequestsSheet } from './ui/extras.tsx'
 import { Icon } from './ui/Icon.tsx'
 import { HolidaySheet, ListsSheet, LookSheet, PeopleSheet, TypeForm } from './ui/settings.tsx'
 import { TaskForm, TaskSheet } from './ui/tasks.tsx'
@@ -45,7 +46,7 @@ export function Planner({ remote, userId, signOut }: { remote: Remote; userId: s
   // Helpers don't see the tab. The database refuses them either way.
   const owner = me.role === 'owner', tabs = TABS.filter(([k]) => k !== 'budget' || owner), budgetMonth = month ?? [monthOf(today), home.budget_start ?? ''].sort()[1]
   const app: AppState = {
-    rows: withGoogle(snap.rows), syncCalendar: () => remote.calendar?.(true), push: remote.push, backupNow: () => remote.backup?.() ?? Promise.resolve('Backups aren’t available here.'), bank: async (action, token) => { await store.sync() /* account choices have to be saved first */; const r = await remote.bank?.(action, token) ?? { error: 'Banks aren’t available here.' }; await store.sync(); return r }, home, me, today, waiting: snap.waiting, signOut,
+    rows: withGoogle(snap.rows), syncCalendar: () => remote.calendar?.(true), unlinkGoogle: async () => { await store.sync(); const r = await remote.unlinkGoogle?.() ?? { problem: 'This isn’t available here.' }; await store.sync(); return r }, push: remote.push, backupNow: () => remote.backup?.() ?? Promise.resolve('Backups aren’t available here.'), bank: async (action, token) => { await store.sync() /* account choices have to be saved first */; const r = await remote.bank?.(action, token) ?? { error: 'Banks aren’t available here.' }; await store.sync(); return r }, home, me, today, waiting: snap.waiting, signOut,
     people: snap.rows.members.filter((m) => m.household_id === home.id).sort((x, y) => (x.created_at ?? '').localeCompare(y.created_at ?? '') || x.display_name.localeCompare(y.display_name)),
     run: (ops, text) => { const back = store.change(ops); if (text) note({ text, back }) },
     say: (text) => note({ text }), addMany: (b) => store.addMany(b), pages: (id) => remote.pages?.(id) ?? Promise.resolve(null), open: setSheet, close: () => setSheet(null),
@@ -86,6 +87,8 @@ function SheetView({ sheet: s, day }: { sheet: Sheet; day: string }) {
     case 'overflow': return <OverflowSheet month={s.month} />
     case 'tx': return <TxForm tx={s.tx} month={s.month} item={s.item} />
     case 'receipt': return <ReceiptSheet id={s.id} />
+    case 'requests': return <RequestsSheet />
+    case 'cards': return <CardsSheet />
     case 'bank': return <BankSheet />
     case 'import': return <ImportSheet month={s.month} />
   }
@@ -95,7 +98,8 @@ function AddSheet({ day }: { day: string }) {
   return <AppContext.Consumer>{(a) => <Dialog title="Add"><div className="two">
     <button className="tile" onClick={() => a.open({ kind: 'eventForm', event: null, date: day })}><Icon name="calendar" />Event</button>
     <button className="tile" onClick={() => a.open({ kind: 'taskForm', task: null, start: { due: day } })}><Icon name="tasks" />Task</button>
-    {a.me.role === 'owner' && <button className="tile" onClick={() => a.open({ kind: 'tx', tx: null, month: monthOf(a.today) })}><Icon name="budget" />Transaction</button>}</div></Dialog>}</AppContext.Consumer>
+    {a.me.role === 'owner' && <button className="tile" onClick={() => a.open({ kind: 'tx', tx: null, month: monthOf(a.today) })}><Icon name="budget" />Transaction</button>}
+    {a.me.role === 'owner' && <button className="tile" onClick={() => a.open({ kind: 'requests' })}><Icon name="edit" />App request</button>}</div></Dialog>}</AppContext.Consumer>
 }
 
 const asEvent = (g: GoogleEvent): CalEvent => ({

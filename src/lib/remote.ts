@@ -56,14 +56,21 @@ function phonePush(db: SupabaseClient): Push {
 }
 
 export function supabaseRemote(db: SupabaseClient): Remote {
-  let timer: ReturnType<typeof setTimeout> | undefined, last = 0
+  // Google is only asked while the household is still linked to it.
+  let timer: ReturnType<typeof setTimeout> | undefined, last = 0, linked = false
   const calendar = (now = false) => {
     clearTimeout(timer)
+    if (!linked) return
     timer = setTimeout(() => { last = Date.now(); void db.functions.invoke('calendar-sync', { body: {} }).catch(() => {}) }, now ? 0 : 1500)
   }
   return {
     push: phonePush(db),
     calendar,
+    async unlinkGoogle() {
+      const { data, error } = await db.functions.invoke('calendar-sync', { body: { action: 'unlink' } })
+      if (error) { const said = await (error as { context?: Response }).context?.json?.().catch(() => null); return { problem: said?.error ?? 'Couldn’t reach the planner’s server. Check your connection and try again.' } }
+      return data?.unlinked || data?.problem ? data : { problem: 'The server hasn’t been updated for this yet, so nothing was changed.' }
+    },
     async backup() {
       const { data, error } = await db.functions.invoke('sheet-backup', { body: {} })
       if (error) return 'Couldn’t reach the backup. Check your connection and try again.'
@@ -79,9 +86,12 @@ export function supabaseRemote(db: SupabaseClient): Remote {
       const all: Record<string, unknown>[] = []
       for (let from = 0; ; from += PAGE) {
         const { data, error } = await db.from(table).select('*').order('id').range(from, from + PAGE - 1)
-        if (error) return null
+        if (error) return error.code === 'PGRST205' ? [] : null // a table whose database step hasn't been run yet
         all.push(...data.map(tidy))
-        if (data.length < PAGE) return all
+        if (data.length < PAGE) {
+          if (table === 'households') { const was = linked; linked = all.some((h) => h.google_calendar_id); if (linked && !was) calendar(true) }
+          return all
+        }
       }
     },
     async send(op: Op): Promise<Result> {
@@ -104,7 +114,6 @@ export function supabaseRemote(db: SupabaseClient): Remote {
       for (const table of TABLES) channel = channel.on('postgres_changes', { event: '*', schema: 'public', table }, () => changed(table))
       channel.subscribe((status) => { if (status === 'SUBSCRIBED') connected() })
       const wake = () => { if (document.visibilityState === 'visible') { connected(); if (Date.now() - last > 120000) calendar(true) } }
-      calendar(true)
       addEventListener('online', wake)
       document.addEventListener('visibilitychange', wake)
       return () => { void db.removeChannel(channel); removeEventListener('online', wake); document.removeEventListener('visibilitychange', wake) }

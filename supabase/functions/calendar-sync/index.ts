@@ -2,6 +2,8 @@
 // Runs on Supabase. The robot's key comes from the GOOGLE_SERVICE_ACCOUNT secret and never leaves the server.
 import postgres from 'npm:postgres@3.4.7'
 import { call as callGoogle, cors, GoogleError, googleToken, reply, robot as readRobot, signedIn } from '../_shared/google.ts'
+import { keep, keepCopies, lost, SAVE, type FullItem } from './keep.ts'
+import { addDays, localDate } from '../_shared/dates.ts'
 import { explain, fromGoogle, plan, type AppEvent, type GoogleItem, type Master, type Mirror, type Pushed } from './plan.ts'
 
 declare const Deno: { env: { get(k: string): string | undefined }; serve(h: (r: Request) => Promise<Response>): void }
@@ -77,14 +79,59 @@ async function sync(household: string) {
   })
 }
 
+/** Leaves Google for good. Its events become the planner's own, all in one step: if anything goes wrong, nothing changes. */
+async function unlink(household: string): Promise<{ unlinked?: true; kept?: number; ends?: string[]; problem?: string }> {
+  const robot = readRobot()
+  return await sql.begin(async (tx) => {
+    await tx`select pg_advisory_xact_lock(hashtext(${'calendar-sync:' + household}))`
+    const [h] = await tx`select google_calendar_id, time_zone from public.households where id = ${household}`
+    if (!h?.google_calendar_id) return { unlinked: true as const, kept: 0, ends: [] }
+    if (!robot?.private_key || !h.time_zone) return { problem: 'The planner can’t read Google right now, so nothing was changed.' }
+    const tz = h.time_zone as string, day = 864e5, now = Date.now(), at = (n: number) => new Date(now + n * day).toISOString()
+    try {
+      const g = google(await googleToken(robot, 'https://www.googleapis.com/auth/calendar'), h.google_calendar_id)
+      const items = await g.list('reading', { timeZone: tz }) as FullItem[]
+      const copies = await g.list('reading', { singleEvents: 'true', timeMin: at(-90), timeMax: at(400), timeZone: tz }) as FullItem[]
+      const today = localDate(new Date(now), tz), { events, split } = await keep(items, copies, { from: addDays(today, -87), to: addDays(today, 397) }, household, tz), ends: string[] = []
+      for (const id of split) {
+        const each: FullItem[] = []
+        for (let page = ''; ;) {
+          const r = await g.call('reading', `/events/${encodeURIComponent(id)}/instances?` + new URLSearchParams({ maxResults: '2500', timeMax: at(3 * 365), timeZone: tz, ...(page && { pageToken: page }) }))
+          if (!r.ok) throw new GoogleError(r.status, 'reading')
+          const body = await r.json(); each.push(...body.items); if (!(page = body.nextPageToken)) break
+        }
+        const kept = await keepCopies(each, household)
+        events.push(...kept)
+        if (kept.some((e) => e.starts_on > addDays(today, 2 * 365))) ends.push(kept[0].title)
+      }
+      // Everything Google shows has to be there before Google goes.
+      const gone = lost(copies, events)
+      if (gone.length) throw new Error(`${gone.length} events would be lost`)
+      for (let i = 0; i < events.length; i += 500) await tx.unsafe(SAVE, [JSON.stringify(events.slice(i, i + 500))])
+      await tx`delete from public.google_events where household_id = ${household}`
+      await tx`delete from private.google_pushed where household_id = ${household}`
+      await tx`update public.households set google_calendar_id = null, google_synced_at = null, google_problem = null where id = ${household}`
+      return { unlinked: true as const, kept: events.length, ends }
+    } catch (e) {
+      if (e instanceof GoogleError) return { problem: explain(e.status, e.where, robot.client_email) + ' Nothing was changed.' }
+      throw e
+    }
+  })
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: cors })
   if (req.method !== 'POST') return reply({ error: 'Use POST.' }, 405)
   const user = await signedIn(req)
   if (!user) return reply({ error: 'Sign in first.' }, 401)
   // Anyone in the household who can see the calendar may ask for a sync; it only ever copies the household's own events.
-  const [m] = await sql`select m.household_id from public.members m left join public.member_access a on a.member_id = m.id and a.section = 'calendar'
+  const [m] = await sql`select m.household_id, m.role from public.members m left join public.member_access a on a.member_id = m.id and a.section = 'calendar'
     where m.user_id = ${user} and (m.role = 'owner' or a.level in ('view', 'edit')) limit 1`
   if (!m) return reply({ error: 'No calendar access.' }, 403)
+  const { action } = await req.json().catch(() => ({}))
+  if (action === 'unlink') {
+    if (m.role !== 'owner') return reply({ error: 'Only the household’s owners can do this.' }, 403)
+    try { return reply(await unlink(m.household_id)) } catch (e) { console.error(e); return reply({ error: 'Something went wrong, so nothing was changed.' }, 500) }
+  }
   try { return reply({ result: await sync(m.household_id) }) } catch (e) { console.error(e); return reply({ error: 'Sync failed. It will try again.' }, 500) }
 })

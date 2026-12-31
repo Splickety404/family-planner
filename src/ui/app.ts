@@ -11,7 +11,7 @@ export type Sheet =
   | { kind: 'taskForm'; task: Task | null; start?: Partial<Task> }
   | { kind: 'budget'; id: string; month: string } | { kind: 'budgetItem'; id: string | null; group?: string } | { kind: 'budgetGroup'; id: string | null }
   | { kind: 'overflow'; month: string } | { kind: 'tx'; tx: Tx | null; month: string; item?: string } | { kind: 'import'; month: string }
-  | { kind: 'receipt'; id: string } | { kind: 'bank' }
+  | { kind: 'receipt'; id: string } | { kind: 'bank' } | { kind: 'requests' } | { kind: 'cards' }
 
 export type AppState = {
   rows: Rows; home: Household; me: Member; people: Member[]; today: string
@@ -23,6 +23,7 @@ export type AppState = {
   signOut: () => void
   waiting: number
   syncCalendar: () => void
+  unlinkGoogle: () => Promise<import('../lib/store.ts').Unlinked>
   /** Saves an import. False = it stopped partway, and can be repeated. */
   addMany: (batches: [import('../lib/store.ts').Batch, object[]][]) => Promise<boolean>
   pages: (receipt: string) => Promise<string[] | null>

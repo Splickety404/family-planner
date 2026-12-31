@@ -31,19 +31,22 @@ export type BankLink = { id: string; household_id: string; starts_on: string; sy
 export type BankAccount = { id: string; household_id: string; remote_key: string; bank: string; name: string; balance: number | null; balance_at: string | null; active: boolean }
 /** `total` is empty until the receipt has been read. */
 export type Receipt = { id: string; household_id: string; store: string; ref: string; bought_on: string | null; total: number | null; lines: ReceiptLine[]; question: string; added_at: string; sorted_at: string | null }
-export type Widget = [name: string, size: 1 | 2]
+/** The third part is a card's color, or the page's own choices. See home.ts. */
+export type Widget = [name: string, size: 1 | 2, extra?: string | Partial<import('./home.ts').Look>]
+/** Something an owner would like the app to do. Claude's daily task answers. */
+export type AppRequest = { id: string; household_id: string; asked_by: string | null; text: string; status: 'new' | 'question' | 'ready' | 'live' | 'declined'; reply: string; answer: string; asked_at: string }
 export type Prefs = { id: string; widgets: Widget[]; event_reminders?: boolean; morning_summary?: boolean }
 
 export type Tables = {
   households: Household; members: Member; member_prefs: Prefs; event_types: EventType
   events: CalEvent; google_events: GoogleEvent; task_lists: TaskList; tasks: Task; task_steps: Step
-  budget_groups: Group; budget_items: Item; budget_months: SetMonth; budget_plans: Plan; budget_moves: Move; transactions: Tx; receipts: Receipt; bank_links: BankLink; bank_accounts: BankAccount
+  budget_groups: Group; budget_items: Item; budget_months: SetMonth; budget_plans: Plan; budget_moves: Move; transactions: Tx; receipts: Receipt; bank_links: BankLink; bank_accounts: BankAccount; app_requests: AppRequest
 }
 export type TableName = keyof Tables
 export type Rows = { [K in TableName]: Tables[K][] }
 // Parents come before children so a fresh copy never points at something missing.
 export const TABLES: TableName[] = ['households', 'members', 'member_prefs', 'event_types', 'events', 'google_events', 'task_lists', 'tasks', 'task_steps',
-  'budget_groups', 'budget_items', 'budget_months', 'budget_plans', 'budget_moves', 'transactions', 'receipts', 'bank_links', 'bank_accounts']
+  'budget_groups', 'budget_items', 'budget_months', 'budget_plans', 'budget_moves', 'transactions', 'receipts', 'bank_links', 'bank_accounts', 'app_requests']
 
 type Row = Record<string, unknown>
 export type Op = { table: TableName; kind: 'insert' | 'update' | 'delete'; id: string; row?: Row }

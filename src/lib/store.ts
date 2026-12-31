@@ -15,12 +15,15 @@ export interface Remote {
   watch(changed: (table: TableName) => void, connected: () => void): () => void
   /** Asks the server to copy events to Google Calendar. */
   calendar?(now?: boolean): void
+  /** Turns Google's events into the planner's own and stops the link. */
+  unlinkGoogle?(): Promise<Unlinked>
   /** Copies everything to the Google Sheet now. Resolves with what happened. */
   backup?(): Promise<string>
   /** Connects, checks or disconnects the banks. */
   bank?(action: 'connect' | 'check' | 'disconnect', token?: string): Promise<{ result?: string; error?: string }>
   push?: Push
 }
+export type Unlinked = { unlinked?: boolean; kept?: number; /** Repeating events that could only be kept for three years. */ ends?: string[]; problem?: string }
 export type PushState = 'unsupported' | 'install' | 'denied' | 'off' | 'on'
 export interface Push { state(member: string): Promise<PushState>; enable(member: string): Promise<string>; disable(): Promise<void>; test(): Promise<string> }
 export interface Box { get(k: string): string | null; set(k: string, v: string): void; remove(k: string): void; keys(): string[] }
