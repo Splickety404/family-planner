@@ -164,3 +164,12 @@ export function removeGroup(rows: Rows, id: string, to?: string): Op[] {
   const place = Math.max(-1, ...rows.budget_items.filter((i) => i.group_id === to).map((i) => i.position)) + 1
   return [...(to ? rows.budget_items.filter((i) => i.group_id === id).sort((a, b) => a.position - b.position).map((i, n) => set('budget_items', i.id, { group_id: to, position: place + n })) : []), del('budget_groups', id)]
 }
+
+/** Puts a category in a group, just before another one or at the end. Hidden categories keep their places. */
+export function placeItem(rows: Rows, id: string, group: string, before: string | null): Op[] {
+  const item = rows.budget_items.find((i) => i.id === id)
+  if (!item || before === id) return []
+  const list = rows.budget_items.filter((i) => i.group_id === group && i.id !== id).sort((a, b) => a.position - b.position || a.id.localeCompare(b.id)), at = list.findIndex((i) => i.id === before)
+  list.splice(at < 0 ? list.length : at, 0, item)
+  return list.flatMap((i, position) => i.id === id && i.group_id !== group ? [set('budget_items', id, { group_id: group, position })] : i.position === position ? [] : [set('budget_items', i.id, { position })])
+}

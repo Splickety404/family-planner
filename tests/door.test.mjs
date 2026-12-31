@@ -59,3 +59,14 @@ test('the door needs its key, stays inside the budget and saves all or nothing',
   assert.deepEqual(await save([{ table: 'transactions', kind: 'insert', id: other, row: { household_id: other, item_id: null, month: DEC, date: DEC, merchant: 'Mart', amount: -5 } }]), { added: 1, changed: 0 })
   assert.equal((await db.query(`select household_id from public.transactions where id = '${other}'`)).rows[0].household_id, h)
 })
+
+test('EveryDollar files still find a category that was moved to another group here', () => {
+  const file = (g) => readFile('12-2026-EveryDollar-Transactions.csv', `Group,Item,Type,Date,Merchant,Account,Amount,Note\n${g},Trips,fund,12/02/2026,Mart,,-10,`, 'h').entries
+  const rows = apply(home('h'), refreshOps(home('h'), 'h', file('Fun')).ops), moved = { ...rows, budget_items: rows.budget_items.map((i) => i.name === 'Trips' ? { ...i, group_id: G(1) } : i) }
+  assert.equal(refreshOps(moved, 'h', file('Fun')).ops.length, 0); assert.equal(refreshOps(moved, 'h', file('Gone')).ops.length, 0)
+  const c = closeOps(moved, 'h', JAN, DEC, readClose(NAME, CLOSE).lines); assert.ok(!c.items.some((i) => i.name === 'Trips')); assert.deepEqual(c.balances.map((b) => b.item.name).sort(), ['Rainy Day Fund', 'Trips'])
+  // Two with the same name: no guessing.
+  const two = { ...moved, budget_items: [...moved.budget_items, { ...moved.budget_items[0], id: A, name: 'Trips' }] }; assert.equal(refreshOps(two, 'h', file('Gone')).items.length, 1)
+  // Income and spending never stand in for each other.
+  assert.equal(refreshOps(moved, 'h', readFile('12-2026-x.csv', 'Group,Item,Type,Date,Merchant,Account,Amount,Note\nIncome,Trips,income,12/02/2026,Work,,10,', 'h').entries).items.length, 1)
+})

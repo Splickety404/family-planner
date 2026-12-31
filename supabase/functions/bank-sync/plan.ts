@@ -134,13 +134,17 @@ export function plan(incoming: Incoming[], seen: Seen[], txs: Tx[], o: { complet
   return out
 }
 
+/** Not a real answer: SimpleFIN was reached for but took too long. */
+export const SLOW = -1
 /** SimpleFIN's messages, in words that say what to do. */
 export function explain(status: number, when = '', body?: unknown): string {
   // Its own words, when it sends any, say more than the code does.
   const own = problems((body as { errlist?: unknown } | null)?.errlist, new Map())
   if (status === 402) return `SimpleFIN refused the check${when && ' on ' + when} and gave “payment required” as the reason.${own ? ` It said: ${own}` : ''} If your SimpleFIN account looks fine, tap Check now.`
   if (status === 403) return 'SimpleFIN no longer accepts this connection. Disconnect it here, then connect again with a new setup token.'
-  return `SimpleFIN had a problem (${status}). The next check will try again.`
+  const at = when && ` on ${when}`
+  if (status === SLOW) return `SimpleFIN took too long to answer${at}. The next check will try again.`
+  return (status ? status === 503 ? `SimpleFIN was temporarily unavailable${at} (503).` : `SimpleFIN had a problem${at} (${status}).` : `SimpleFIN couldn’t be reached${at}, even on a second try.`) + `${own ? ` It said: ${own}` : ''} The next check will try again.`
 }
 export function problems(errlist: unknown, banks: Map<string, string>): string | null {
   const list = (Array.isArray(errlist) ? errlist : []).filter((e) => e && !String(e.code ?? '').startsWith('gen.api')).map((e) => {

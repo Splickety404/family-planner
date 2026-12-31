@@ -2,7 +2,7 @@
 // The connection's address stays in the database's private area; the app never receives it.
 import postgres from 'npm:postgres@3.4.7'
 import { cors, reply, signedIn } from '../_shared/google.ts'
-import { cents, explain, fromToken, plan, problems, read, trusted, type Incoming, type Seen, type Tx } from './plan.ts'
+import { cents, explain, fromToken, plan, problems, read, SLOW, trusted, type Incoming, type Seen, type Tx } from './plan.ts'
 
 declare const Deno: { env: { get(k: string): string | undefined }; serve(h: (r: Request) => Promise<Response>): void }
 const sql = postgres(Deno.env.get('SUPABASE_DB_URL')!, { prepare: false, max: 2, idle_timeout: 20 })
@@ -16,10 +16,22 @@ async function ask(address: string, query: Record<string, string>): Promise<Answ
   if (!u) return { status: 403 }
   const auth = btoa(decodeURIComponent(u.username) + ':' + decodeURIComponent(u.password))
   u.username = u.password = ''
-  const r = await fetch(`${u.href.replace(/\/$/, '')}/accounts?${new URLSearchParams({ version: '2', ...query })}`, { headers: { authorization: 'Basic ' + auth }, signal: AbortSignal.timeout(60000) }).catch(() => null)
-  if (!r) return { status: 503 }
-  const body = await r.json().catch(() => null)
-  return !r.ok ? { status: r.status, body } : body ?? { status: 502 }
+  // SimpleFIN can be slow while it asks the banks. Supabase stops waiting at 150 seconds, so this gives up before that.
+  const stop = AbortSignal.timeout(110000), where = `${u.href.replace(/\/$/, '')}/accounts?${new URLSearchParams({ version: '2', ...query })}`
+  for (let again = false; ; again = true) {
+    try {
+      const r = await fetch(where, { headers: { authorization: 'Basic ' + auth }, signal: stop }), text = await r.text()
+      let body = null
+      try { body = JSON.parse(text) } catch { /* not every refusal comes with details */ }
+      return !r.ok ? { status: r.status, body } : body ?? { status: 502 }
+    } catch (e) {
+      if (stop.aborted) return { status: SLOW }
+      // Only the kind of error is logged, because its text can hold the private address.
+      console.error('SimpleFIN could not be reached:', e instanceof Error ? e.name : 'unknown')
+      if (again) return { status: 0 }
+      await new Promise((ok) => setTimeout(ok, 3000))
+    }
+  }
 }
 
 async function check(household: string, scheduled: boolean): Promise<string> {

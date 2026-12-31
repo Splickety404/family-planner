@@ -65,6 +65,11 @@ function places(rows: Rows, household: string, needed: { group: string; item: st
     const key = nameKey(n.group, n.item), known = [...rows.budget_groups, ...groups]
     if (ids.has(key)) continue
     let g = known.find((x) => x.name.toLowerCase() === n.group.trim().toLowerCase())
+    // A category moved to another group here is still the same one, as long as only one has its name.
+    if (!rows.budget_items.some((x) => x.group_id === g?.id && x.name.toLowerCase() === n.item.trim().toLowerCase())) {
+      const same = rows.budget_items.filter((x) => x.name.toLowerCase() === n.item.trim().toLowerCase() && (known.find((k) => k.id === x.group_id)?.income ?? false) === n.income)
+      if (same.length === 1 && !needed.some((o) => o !== n && nameKey(o.group, o.item) !== key && o.item.trim().toLowerCase() === n.item.trim().toLowerCase())) { ids.set(key, same[0]); continue }
+    }
     if (!g) groups.push(g = { id: idFrom(household + '|group|' + n.group.trim().toLowerCase()), household_id: household, name: n.group.trim().slice(0, 60), income: n.income, position: Math.max(-1, ...known.map((x) => x.position)) + 1 })
     let it = rows.budget_items.find((x) => x.group_id === g.id && x.name.toLowerCase() === n.item.trim().toLowerCase())
     if (!it) items.push(it = { id: idFrom(household + '|item|' + key), household_id: household, group_id: g.id, name: n.item.trim().slice(0, 80), carries: n.carries, opening: n.opening ?? 0, hidden: false, position: Math.max(-1, ...[...rows.budget_items, ...items].filter((x) => x.group_id === g.id).map((x) => x.position)) + 1 })
@@ -81,7 +86,7 @@ export function importRows(rows: Rows, household: string, entries: Entry[]) {
   const transactions: Tx[] = entries.filter((e) => !have.has(e.id)).map((e) => ({
     id: e.id, household_id: household, item_id: ids.get(nameKey(e.group, e.item))!.id, month: e.month, date: e.date, merchant: e.merchant, amount: e.amount, account: e.account, note: e.note, transfer: false, split_id: null, source: 'everydollar',
   }))
-  return { groups, items, transactions }
+  return { groups, items, transactions, ids }
 }
 
 /** A plan file sets the month's plan and carry-over choices, and starting balances if it's the first month. */
@@ -138,9 +143,9 @@ export function closeOps(rows: Rows, household: string, start: string | null | u
 
 /** The same month's transaction file again: adds what's new and re-files EveryDollar rows that moved category. */
 export function refreshOps(rows: Rows, household: string, entries: Entry[]) {
-  const made = importRows(rows, household, entries), items = [...rows.budget_items, ...made.items], groups = [...rows.budget_groups, ...made.groups], now = new Map(rows.transactions.map((t) => [t.id, t]))
+  const { ids: places, ...made } = importRows(rows, household, entries), now = new Map(rows.transactions.map((t) => [t.id, t]))
   const moved = entries.flatMap((e) => {
-    const t = now.get(e.id), g = groups.find((x) => x.name.toLowerCase() === e.group.toLowerCase()), i = items.find((x) => x.group_id === g?.id && x.name.toLowerCase() === e.item.toLowerCase())
+    const t = now.get(e.id), i = places.get(nameKey(e.group, e.item))
     return t && i && t.item_id !== i.id && t.source === 'everydollar' && !t.transfer ? [{ t, to: i }] : []
   })
   const months = new Set(entries.map((e) => e.month)), ids = new Set(entries.map((e) => e.id))

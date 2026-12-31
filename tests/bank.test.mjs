@@ -1,7 +1,7 @@
 // Bringing in bank transactions: nothing twice, nothing lost, transfers not counted. Made-up purchases only.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { cents, dayOf, explain, fromToken, plan, problems, read, storeName, trusted } from '../supabase/functions/bank-sync/plan.ts'
+import { cents, dayOf, explain, fromToken, plan, problems, read, SLOW, storeName, trusted } from '../supabase/functions/bank-sync/plan.ts'
 import { suggestions } from '../supabase/functions/sorter/check.ts'
 import { storeKey, usual } from '../src/lib/budget.ts'
 import { A, HELPER, STRANGER, setup } from './helpers.mjs'
@@ -101,7 +101,7 @@ test('only SimpleFIN is ever contacted, and its messages are plain', () => {
 test('a refused check says when it happened and what SimpleFIN said', () => {
   assert.match(explain(402, 'Jan 5, 6:17 AM'), /on Jan 5, 6:17 AM and gave “payment required”.*Check now/); assert.doesNotMatch(explain(402, 'x', '<html>'), /It said/)
   assert.match(explain(402, 'x', { errlist: [{ code: 'gen.', msg: 'Subscription lapsed' }] }), /It said: Subscription lapsed/)
-  assert.match(explain(500), /\(500\)/)
+  assert.match(explain(500), /\(500\)/); assert.match(explain(503, 'Jan 5'), /temporarily unavailable on Jan 5 \(503\)/); assert.match(explain(0, 'Jan 5'), /^SimpleFIN couldn’t be reached on Jan 5, even on a second try\. The next/); assert.match(explain(SLOW, 'Jan 5'), /^SimpleFIN took too long to answer on Jan 5\./)
 })
 test('the bank connection is hidden, and helpers can’t see accounts', async () => {
   const { db, as, h } = await setup()

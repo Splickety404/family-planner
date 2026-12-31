@@ -1,8 +1,9 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { addMonths, copyPlan, money, monthOf, monthView } from '../lib/budget.ts'
+import { Fragment, useLayoutEffect, useState, type ReactNode, type RefObject } from 'react'
+import { addMonths, copyPlan, money, monthOf, monthView, placeItem } from '../lib/budget.ts'
 import { idFrom, put, del, set as change } from '../lib/changes.ts'
 import { byPlace, useApp } from '../ui/app.ts'
 import { leftText, monthName, TxRow } from '../ui/budget.tsx'
+import { useDrag } from '../ui/drag.ts'
 import { ToSort, toSortCount } from '../ui/receipts.tsx'
 import { Top } from '../ui/bits.tsx'
 import { Icon } from '../ui/Icon.tsx'
@@ -10,8 +11,7 @@ import { Icon } from '../ui/Icon.tsx'
 const Bar = ({ part, of, over }: { part: number; of: number; over?: boolean }) => <div className={'bar' + (over ? ' over' : '')} style={{ margin: '6px 0' }}><i style={{ width: `${over ? 100 : of > 0 ? Math.max(0, Math.min(100, part / of * 100)) : 0}%` }} /></div>
 
 /** On wide screens each group slides up under the one above it. Reading order stays the same. */
-function Columns({ children }: { children: ReactNode }) {
-  const box = useRef<HTMLDivElement>(null)
+function Columns({ box, children }: { box: RefObject<HTMLDivElement | null>; children: ReactNode }) {
   useLayoutEffect(() => {
     const cards = [...box.current!.children] as HTMLElement[], fit = (c: HTMLElement) => c.style.setProperty('--rows', String(Math.ceil(c.offsetHeight) + 14))
     cards.forEach(fit)
@@ -29,6 +29,17 @@ export function Budget({ month, setMonth }: { month: string; setMonth: (m: strin
   const copy = v.set || v.history ? [] : copyPlan(rows, month), firstPlan = !rows.budget_plans.some((p) => p.month === month)
   const seen = (hidden: boolean, ...n: number[]) => (!hidden && !v.history) || n.some(Boolean)
   const txs = rows.transactions.filter((t) => t.month === month && (!find || [t.merchant, t.note, t.account, rows.budget_items.find((i) => i.id === t.item_id)?.name ?? ''].some((x) => x.toLowerCase().includes(find.toLowerCase())))).sort((x, y) => y.date.localeCompare(x.date) || x.merchant.localeCompare(y.merchant))
+  const kind = (g: string | undefined) => rows.budget_groups.find((x) => x.id === g)?.income, item = (id: string) => rows.budget_items.find((i) => i.id === id)
+  // Income and spending are counted differently, so categories stay on their own side.
+  const { box, spot, pick } = useDrag((id, g) => kind(item(id)?.group_id) === kind(g), (s) => {
+    const it = item(s.id), group = rows.budget_groups.find((g) => g.id === s.group)
+    if (!it || !group) return
+    if (it.group_id !== group.id && rows.budget_items.some((i) => i.group_id === group.id && i.name.toLowerCase() === it.name.toLowerCase())) return a.say(`${group.name} already has a category called ${it.name}`)
+    const ops = placeItem(rows, s.id, s.group, s.before)
+    if (ops.length) a.run(ops, it.group_id === group.id ? `${it.name} moved` : `${it.name} moved to ${group.name}`)
+  })
+  const gap = (g: string, before: string | null) => spot?.group === g && spot.before === before && <div className="gap" aria-hidden="true" />
+  const lifted = (id: string) => 'cat' + (spot?.id === id ? ' lifted' : '')
   const waiting = txs.filter((t) => !t.item_id && !t.transfer)
   return <>
     <Top title="Budget"><div className="row" style={{ gap: 0 }}><button className="ib" aria-label="Previous month" onClick={() => setMonth(last)}><Icon name="left" /></button><b style={{ minWidth: 118, textAlign: 'center' }}>{monthName(month, true)}</b><button className="ib" aria-label="Next month" onClick={() => setMonth(addMonths(month, 1))}><Icon name="right" /></button></div></Top>
@@ -53,16 +64,17 @@ export function Budget({ month, setMonth }: { month: string; setMonth: (m: strin
       {!v.history && !v.set && rows.budget_items.length > 0 && <div className="card" style={{ margin: '12px 0' }}><p>{firstPlan ? `Plan ${monthName(month)} by tapping each category.` : `You’re still planning ${monthName(month)}.`} Once the plan is set, amounts stay put and Overflow covers the surprises.</p>
         <div className="row wrap" style={{ marginTop: 10 }}>{copy.length > 0 && <button className="btn" onClick={() => a.run(copy, `Copied ${copy.length} amounts from ${monthName(last)}`)}>Copy {monthName(last)}’s plan</button>}
           {!firstPlan && <button className="btn p" onClick={() => a.run([put('budget_months', { id: idFrom(home.id + month), household_id: home.id, month })], `${monthName(month)}’s plan is set`)}>Set {monthName(month)}’s plan</button>}</div></div>}
-      <Columns>{byPlace(rows.budget_groups).map((g) => {
+      <Columns box={box}>{byPlace(rows.budget_groups).map((g) => {
         const inc = byItem(v.income.filter((l) => l.item.group_id === g.id && seen(l.item.hidden, l.planned, l.received))), lines = byItem(v.lines.filter((l) => l.item.group_id === g.id && seen(l.item.hidden, l.planned, l.spent, l.moved, l.left)))
         // A group whose categories are all hidden goes away too. A brand new, empty group stays.
         if (!inc.length && !lines.length && (v.history || rows.budget_items.some((i) => i.group_id === g.id))) return null
-        return <section className="card" key={g.id}><div className="row sp"><button className="gname" onClick={() => a.open({ kind: 'budgetGroup', id: g.id })}><h3>{g.name}</h3></button><button className="ib" title="Edit or delete group" aria-label={`Edit or delete ${g.name}`} onClick={() => a.open({ kind: 'budgetGroup', id: g.id })}><Icon name="edit" /></button><button className="ib" title="Add a category" aria-label={`Add a category to ${g.name}`} onClick={() => a.open({ kind: 'budgetItem', id: null, group: g.id })}><Icon name="plus" /></button></div>
-          {inc.map((l) => <button className="cat" key={l.item.id} onClick={() => a.open({ kind: 'budget', id: l.item.id, month })}><span className="row sp"><span>{l.item.name}</span><b className="num">{v.history ? money(l.received) : `${money(l.received)} of ${money(l.planned)}`}</b></span>{!v.history && <Bar part={l.received} of={l.planned} />}</button>)}
-          {lines.map((l) => { const has = l.carried + l.planned + l.moved; return <button className="cat" key={l.item.id} onClick={() => a.open({ kind: 'budget', id: l.item.id, month })}>
+        return <section className={'card' + (spot && kind(item(spot.id)?.group_id) !== g.income ? ' closed' : '')} key={g.id} data-group={g.id}><div className="row sp"><button className="gname" onClick={() => a.open({ kind: 'budgetGroup', id: g.id })}><h3>{g.name}</h3></button><button className="ib" title="Edit or delete group" aria-label={`Edit or delete ${g.name}`} onClick={() => a.open({ kind: 'budgetGroup', id: g.id })}><Icon name="edit" /></button><button className="ib" title="Add a category" aria-label={`Add a category to ${g.name}`} onClick={() => a.open({ kind: 'budgetItem', id: null, group: g.id })}><Icon name="plus" /></button></div>
+          {inc.map((l) => <Fragment key={l.item.id}>{gap(g.id, l.item.id)}<button className={lifted(l.item.id)} data-item={l.item.id} onPointerDown={pick(l.item.id)} onClick={() => a.open({ kind: 'budget', id: l.item.id, month })}><span className="row sp"><span>{l.item.name}</span><b className="num">{v.history ? money(l.received) : `${money(l.received)} of ${money(l.planned)}`}</b></span>{!v.history && <Bar part={l.received} of={l.planned} />}</button></Fragment>)}
+          {lines.map((l) => { const has = l.carried + l.planned + l.moved; return <Fragment key={l.item.id}>{gap(g.id, l.item.id)}<button className={lifted(l.item.id)} data-item={l.item.id} onPointerDown={pick(l.item.id)} onClick={() => a.open({ kind: 'budget', id: l.item.id, month })}>
             <span className="row sp"><span>{l.item.name}</span><b className={'num' + (!v.history && l.left < 0 ? ' red' : '')}>{v.history ? money(l.spent) : leftText(l)}</b></span>
-            {!v.history && <><Bar part={l.spent} of={has} over={l.left < 0} /><span className="soft sm num">{money(l.spent)} spent of {money(has)}{l.item.carries && ', carries over'}</span></>}</button> })}
-          {!inc.length && !lines.length && <p className="soft sm">No categories yet.</p>}</section>
+            {!v.history && <><Bar part={l.spent} of={has} over={l.left < 0} /><span className="soft sm num">{money(l.spent)} spent of {money(has)}{l.item.carries && ', carries over'}</span></>}</button></Fragment> })}
+          {gap(g.id, null)}
+          {!inc.length && !lines.length && spot?.group !== g.id && <p className="soft sm">No categories yet.</p>}</section>
       })}</Columns>
       {!rows.budget_groups.length && <div className="card empty"><p>Bring in your EveryDollar records, or add your first group.</p></div>}
       <div className="row wrap" style={{ marginTop: 16 }}><button className="btn" onClick={() => a.open({ kind: 'budgetGroup', id: null })}><Icon name="plus" /> New group</button>{rows.budget_groups.length > 0 && <button className="btn" onClick={() => a.open({ kind: 'budgetItem', id: null })}><Icon name="plus" /> New category</button>}<button className="btn" onClick={() => a.open({ kind: 'import', month })}>Import files</button>

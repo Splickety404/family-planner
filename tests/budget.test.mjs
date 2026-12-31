@@ -1,7 +1,7 @@
 // Overflow, carry-over balances and the EveryDollar import. Made-up numbers only.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addMonths, cents, copyPlan, heirs, money, monthView, removeGroup, removeItem, suggest, typical } from '../src/lib/budget.ts'
+import { addMonths, cents, copyPlan, heirs, money, monthView, placeItem, removeGroup, removeItem, suggest, typical } from '../src/lib/budget.ts'
 import { importRows, parseCsv, planRows, readFile } from '../src/lib/budgetImport.ts'
 import { apply, inverse } from '../src/lib/changes.ts'
 import { Store } from '../src/lib/store.ts'
@@ -165,4 +165,13 @@ test('deleting works in the real database, one change at a time, and so does und
   assert.deepEqual(await read(`select name, group_id, opening from public.budget_items`), [{ name: 'I4', group_id: id(2), opening: 7 }]); assert.deepEqual((await read(`select amount from public.budget_plans order by month`)).map((r) => r.amount), [20, 10])
   await send([...inverse(mid, two), ...inverse(rows, one)])
   assert.equal((await read(`select item_id from public.transactions`))[0].item_id, id(3)); assert.equal((await read(`select * from public.budget_plans`)).length, 3); assert.equal((await read(`select * from public.budget_groups`)).length, 2)
+})
+
+test('a dragged category lands where it was dropped, and hidden ones keep their places', () => {
+  const rows = { ...none, budget_items: [['a', 'x', 0], ['b', 'x', 1, { hidden: true }], ['c', 'x', 2], ['d', 'y', 5], ['e', 'y', 5]].map(([id, g, position, x]) => item(id, g, { position, ...x })) }
+  const order = (ops, g) => apply(rows, ops).budget_items.filter((i) => i.group_id === g).sort((p, q) => p.position - q.position).map((i) => i.id).join('')
+  assert.equal(order(placeItem(rows, 'c', 'x', 'a'), 'x'), 'cab'); assert.equal(order(placeItem(rows, 'a', 'x', null), 'x'), 'bca'); assert.equal(order(placeItem(rows, 'a', 'x', 'c'), 'x'), 'bac')
+  const over = placeItem(rows, 'a', 'y', 'e'); assert.equal(order(over, 'y'), 'dae'); assert.equal(order(over, 'x'), 'bc')
+  assert.equal(order(placeItem(rows, 'a', 'empty', null), 'empty'), 'a'); assert.equal(placeItem(rows, 'c', 'x', null).length, 0); assert.equal(placeItem(rows, 'c', 'x', 'c').length, 0)
+  assert.deepEqual(apply(apply(rows, over), inverse(rows, over)).budget_items, rows.budget_items)
 })
