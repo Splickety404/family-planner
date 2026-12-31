@@ -31,7 +31,7 @@ export type Line = {
 }
 export type IncomeLine = { item: Item; planned: number; received: number }
 export type MonthView = {
-  month: string; history: boolean; over: boolean; set: boolean
+  month: string; history: boolean; over: boolean
   income: IncomeLine[]; lines: Line[]
   planned: number; spent: number; received: number
   /** Income the budget uses: the monthly amount for salaries, and what arrived for anything without one. */
@@ -83,7 +83,7 @@ export function monthView(rows: Rows, start: string | null | undefined, month: s
   // Purchases waiting for a category are already gone. Money in might be planned income, so it waits.
   const waiting = sum(unsorted, (t) => Math.min(0, t.amount))
   return {
-    month, history, over, set: rows.budget_months.some((m) => m.month === month), income, lines, planned: total, received, expected, payGap: sum([...pay.values()], (n) => n),
+    month, history, over, income, lines, planned: total, received, expected, payGap: sum([...pay.values()], (n) => n),
     spent: sum(lines, (l) => l.spent) - waiting, overspent, owed: sum(lines.filter((l) => l.item.carries), (l) => Math.max(0, -l.left)), unsorted,
     overflow: history ? received - sum(lines, (l) => l.spent) + waiting : expected - total - given - overspent + unspent + waiting,
   }

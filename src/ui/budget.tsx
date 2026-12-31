@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { addMonths, cents, merchantKey, money, monthOf, monthView, heirs, planOp, removeGroup, removeItem, suggest, typical, type Line } from '../lib/budget.ts'
+import { addMonths, cents, merchantKey, money, monthOf, monthView, heirs, planOp, removeGroup, removeItem, suggest, typical } from '../lib/budget.ts'
 import { importRows, planRows, readFile, type FileResult } from '../lib/budgetImport.ts'
 import { del, newId, put, set as change } from '../lib/changes.ts'
 import { fmt, shortDate } from '../lib/dates.ts'
@@ -31,23 +31,23 @@ export const TxRow = ({ t }: { t: Tx }) => {
     <b className="num" style={t.amount > 0 && !t.transfer ? { color: 'var(--sage)' } : undefined}>{t.amount > 0 && !t.transfer ? '+' : ''}{money(t.transfer ? Math.abs(t.amount) : t.amount > 0 ? t.amount : -t.amount)}</b></button>
 }
 
-/** One category for one month. Before the plan is set its amount changes; afterwards only Overflow moves. */
+/** One category for one month. Its planned amount can change at any time. */
 export function ItemSheet({ id, month }: { id: string; month: string }) {
   const a = useApp(), item = a.rows.budget_items.find((i) => i.id === id), v = monthView(a.rows, a.home.budget_start, month, a.today)
-  const [text, setText] = useState(''), [error, setError] = useState('')
+  const [text, setText] = useState(''), [move, setMove] = useState(''), [error, setError] = useState('')
   if (!item) return <Dialog title="Category removed"><p>This category was deleted.</p></Dialog>
   const line = v.lines.find((l) => l.item.id === id), inc = v.income.find((l) => l.item.id === id), planned = (line ?? inc)!.planned
   const txs = a.rows.transactions.filter((t) => t.item_id === id && t.month === month).sort((x, y) => y.date.localeCompare(x.date)), usual = typical(a.rows, id, month, a.today)
-  const amount = () => { const c = cents(text); if (c === null || c < 0) { setError('Enter an amount, like 25 or 25.50.'); return null } setError(''); return c }
+  const amount = (typed: string) => { const c = cents(typed); if (c === null || c < 0) { setError('Enter an amount, like 25 or 25.50.'); return null } setError(''); return c }
   const save = (to: number) => {
     if (to < 0) return setError(`That’s more than the ${money(planned)} planned.`)
     a.run([planOp(a.rows, item, month, to)], `${item.name} is now ${money(to)}`); setText('')
   }
   const give = (n: number) => {
     if (!n) return setError('Enter an amount above zero.')
-    a.run([moveOp(a, id, month, n)], n > 0 ? `${money(n)} moved to ${item.name}` : `${money(-n)} moved back to Overflow`); setText('')
+    a.run([moveOp(a, id, month, n)], n > 0 ? `${money(n)} moved to ${item.name}` : `${money(-n)} moved back to Overflow`); setMove('')
   }
-  const act = (f: (c: number) => void) => () => { const c = amount(); if (c !== null) f(c) }
+  const act = (f: (c: number) => void, typed = text) => () => { const c = amount(typed); if (c !== null) f(c) }
   return (
     <Dialog title={item.name}>
       <dl className="sums num">
@@ -58,17 +58,17 @@ export function ItemSheet({ id, month }: { id: string; month: string }) {
         {line && !v.history && <><dt><b>{line.left < 0 ? 'Over by' : 'Left'}</b></dt><dd className={line.left < 0 ? 'red' : ''}><b>{money(Math.abs(line.left))}</b></dd></>}
       </dl>
       {inc && !v.history && <p className="soft sm">{planned ? 'The budget counts this monthly amount, whatever the paychecks come to.' : 'With no monthly amount, the budget counts what arrives.'}</p>}
-      {!v.history && (!v.set ? <>
-        <Money label={planned ? 'Add, subtract or set the plan' : 'Planned amount'} value={text} set={setText} />
+      {!v.history && <>
+        <Money label={planned ? 'Change the planned amount' : 'Planned amount'} value={text} set={setText} />
         <div className="row wrap">{planned > 0 && <><button className="btn" onClick={act((c) => save(planned + c))}>Add</button><button className="btn" onClick={act((c) => save(planned - c))}>Subtract</button></>}
           <button className="btn p" onClick={act(save)}>{planned ? 'Set to this' : 'Save'}</button></div>
         {usual !== null && usual > 0 && <button className="chip" style={{ justifySelf: 'start' }} onClick={() => save(usual)}>Use recent average, {money(usual)}</button>}
-      </> : line ? <>
+        {line && <>
         {line.left < 0 && <button className="btn p" onClick={() => give(-line.left)}>Cover {money(-line.left)} from Overflow</button>}
-        {line.left < 0 && <p className="soft sm">{item.carries ? 'If it isn’t covered, it comes out of this category next month.' : 'This has already come out of Overflow. Covering it here only records where the money came from.'}</p>}
-        <Money label={`Move money. Overflow has ${money(v.overflow)}`} value={text} set={setText} />
-        <div className="row wrap"><button className="btn" onClick={act((c) => give(c))}>Add from Overflow</button><button className="btn" onClick={act((c) => c > Math.max(0, line.left) ? setError(`Only ${money(Math.max(0, line.left))} is left here.`) : give(-c))}>Give to Overflow</button></div>
-      </> : null)}
+        {line.left < 0 && <p className="soft sm">{item.carries ? 'If it isn’t covered, it comes out of this fund next month.' : 'This has already come out of Overflow. Covering it here only records where the money came from.'}</p>}
+        <details><summary>Move money to or from Overflow</summary><div style={{ display: 'grid', gap: 10, marginTop: 10 }}><Money label={`Amount. Overflow has ${money(v.overflow)}`} value={move} set={setMove} />
+          <div className="row wrap"><button className="btn" onClick={act((c) => give(c), move)}>Add from Overflow</button><button className="btn" onClick={act((c) => c > Math.max(0, line.left) ? setError(`Only ${money(Math.max(0, line.left))} is left here.`) : give(-c), move)}>Give to Overflow</button></div></div></details></>}
+      </>}
       {error && <p role="alert" className="error">{error}</p>}
       <div className="row sp"><h3>{monthName(month)}</h3><button className="btn" onClick={() => a.open({ kind: 'tx', tx: null, month, item: id })}><Icon name="plus" /> Add</button></div>
       <div>{txs.map((t) => <TxRow key={t.id} t={t} />)}{!txs.length && <p className="soft">Nothing recorded yet.</p>}</div>
@@ -106,7 +106,7 @@ export function BudgetItemForm({ id, group }: { id: string | null; group?: strin
     <Dialog title={old ? 'Edit category' : 'New category'}><form className="sh" style={{ padding: 0 }} onSubmit={save} noValidate>
       <label>Name<input value={name} maxLength={80} autoFocus={!old} onChange={(e) => setName(e.target.value)} /></label>
       <label>Group<select value={groupId} onChange={(e) => setGroup(e.target.value)}>{byPlace(a.rows.budget_groups).filter((g) => !old || g.income === income).map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</select></label>
-      {!income && <label className="cb"><input type="checkbox" checked={carries} onChange={(e) => setCarries(e.target.checked)} />Keep what’s left for next month</label>}
+      {!income && <label className="cb"><input type="checkbox" checked={carries} onChange={(e) => setCarries(e.target.checked)} />This is a fund. What’s left carries over to next month</label>}
       {!income && carries && <Money label={start ? `Balance when ${monthName(start, true)} began` : 'Starting balance'} value={opening} set={setOpening} />}
       {error && <p role="alert" className="error">{error}</p>}
       <button className="btn p">Save category</button>
@@ -133,7 +133,7 @@ function DeleteItem({ item, count }: { item: Item; count: number }) {
       <p>{count ? `It has ${count.toLocaleString()} ${count === 1 ? 'transaction' : 'transactions'}. Choose a category to take ${count === 1 ? 'it' : 'them'}, along with any planned amounts and balance.` : 'It has money in it. Choose a category to take that, or it will be removed too.'} To keep its history separate, hide it instead.</p>
       <label>Move its history to<select value={to} onChange={(e) => { setTo(e.target.value); setError('') }}><option value="">{count ? 'Choose…' : 'Nowhere, remove it'}</option>
         {byPlace(a.rows.budget_groups).map((g) => { const list = byPlace(choices.filter((i) => i.group_id === g.id)); return list.length > 0 && <optgroup key={g.id} label={g.name}>{list.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}</optgroup> })}</select></label>
-      <p className="sm">{item.carries ? 'Only categories that carry money over are listed.' : 'Categories that carry money over aren’t listed.'}</p></> : <p>It has no transactions. Any amounts planned for it are removed.</p>}
+      <p className="sm">{item.carries ? 'Only funds are listed.' : 'Funds aren’t listed.'}</p></> : <p>It has no transactions. Any amounts planned for it are removed.</p>}
     {error && <p role="alert" className="error">{error}</p>}
     <div className="row wrap"><button type="button" className="btn d" onClick={go}>Yes, delete it</button><button type="button" className="btn" onClick={() => setOpen(false)}>Keep it</button></div></div>
 }
@@ -290,4 +290,3 @@ export function ImportSheet({ month }: { month: string }) {
   )
 }
 
-export const leftText = (l: Line) => l.left < 0 ? `${money(-l.left)} over` : `${money(l.left)} left`
