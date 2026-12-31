@@ -3,7 +3,7 @@ import { addMonths, copyPlan, money, monthOf, monthView, placeItem, planOp, spar
 import { set as change } from '../lib/changes.ts'
 import { byPlace, useApp } from '../ui/app.ts'
 import type { Item } from '../lib/types.ts'
-import { monthName, moveOp, TxRow } from '../ui/budget.tsx'
+import { SumHelp, monthName, moveOp, TxRow } from '../ui/budget.tsx'
 import { useDrag } from '../ui/drag.ts'
 import { ToSort, toSortCount } from '../ui/receipts.tsx'
 import { Top } from '../ui/bits.tsx'
@@ -30,7 +30,7 @@ function Cat({ item, planned, extra = 0, send, used, rest, of, income, past, lif
   const says = [item.name + (fund ? ' (fund)' : ''), `${money(used)} ${verb}`, ...(past ? [] : [rest !== null && (income ? `${money(rest)} still to come` : over ? `${money(-rest)} over` : `${money(rest)} remaining`), `${money(planned)} planned`])].filter(Boolean).join(', ')
   const edit = typing && !!start, title = <><span>{item.name}</span>{fund && <span className="fund" title="Fund: what’s left carries over"><Icon name="piggy" /></span>}</>
   const name = edit ? <span className="name">{title}</span> : <button className="name" aria-label={says}>{title}</button>
-  const inside = past ? <span className="row sp">{name}<b className="num">{money(used)}</b></span> : <>{name}<span className="line num">
+  const inside = past ? <span className="row sp">{name}<b className="num">{money(used)}</b></span> : <>{name}<span className={'line num' + (edit ? ' typing' : '')}>
     <span className={'meter' + (over ? ' over' : income ? ' in' : '')}><i style={{ '--w': `${over ? 100 : of > 0 ? Math.max(0, Math.min(100, used / of * 100)) : 0}%` } as CSSProperties} /><span title={income ? 'Received' : 'Spent'}>{money(used)}</span>{rest !== null && <span title={income ? 'Still to come' : over ? 'Over' : 'Remaining'}>{money(rest)}</span>}
       {extra > 0 && !edit && <button className="send" title={`Send ${money(extra)} to Overflow`} aria-label={`Send ${money(extra)} from ${item.name} to Overflow`} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); send?.() }}><Icon name="up" /></button>}</span>
     {edit ? <PlanBox item={item} planned={planned} done={done} /> : <b title="Planned">{money(planned)}</b>}</span></>
@@ -42,7 +42,7 @@ function Cat({ item, planned, extra = 0, send, used, rest, of, income, past, lif
 
 /** Enter or Tab saves and goes on to the next category, Escape leaves it alone, and clicking away saves. */
 function PlanBox({ item, planned, done }: Pick<CatProps, 'item' | 'planned' | 'done'>) {
-  const a = useApp(), was = (planned / 100).toFixed(2), [text, setText] = useState(was), [bad, setBad] = useState(false), over = useRef(false)
+  const a = useApp(), was = (planned / 100).toFixed(2), [text, setText] = useState(was), [bad, setBad] = useState(false), over = useRef(false), box = useRef<HTMLInputElement>(null)
   function finish(next: 0 | 1 | -1, away = false) {
     if (over.current) return
     const same = !text.trim() || text.trim() === was, to = same ? planned : typedPlan(text, planned)
@@ -51,8 +51,9 @@ function PlanBox({ item, planned, done }: Pick<CatProps, 'item' | 'planned' | 'd
     if (to === null) a.say(`That isn’t an amount. ${item.name} is still ${money(planned)}`)
     done(to === planned ? null : to, next)
   }
-  return <input className="num" inputMode="decimal" autoComplete="off" aria-label={`Planned for ${item.name}`} aria-invalid={bad} value={text} autoFocus onFocus={(e) => e.target.select()} onChange={(e) => { setText(e.target.value); setBad(false) }} onBlur={() => finish(0, true)}
+  return <><input ref={box} className="num" inputMode="decimal" autoComplete="off" aria-label={`Planned for ${item.name}`} aria-invalid={bad} value={text} autoFocus onFocus={(e) => e.target.select()} onChange={(e) => { setText(e.target.value); setBad(false) }} onBlur={() => finish(0, true)}
     onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); finish(e.shiftKey ? -1 : 1) } else if (e.key === 'Escape') { over.current = true; done(null, 0) } }} />
+    <SumHelp box={box} text={text} set={(t) => { setText(t); setBad(false) }} planned={planned} /></>
 }
 
 export function Budget({ month, setMonth }: { month: string; setMonth: (m: string) => void }) {

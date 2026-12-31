@@ -15,12 +15,27 @@ export const cents = (text: string): number | null => {
   return (m[1] ? -1 : 1) * (+(m[2] ?? 0) * 100 + +(m[3] ?? '').padEnd(2, '0')) + 0
 }
 
-/** What a typed planned amount means: "500" sets it, "+25" and "-25" change it. Null when it isn't an amount or goes below zero. */
+const SIGNS: Record<string, string> = { '−': '-', '–': '-', '×': '*', x: '*', X: '*', '÷': '/' }
+/** Whether something typed is a sum rather than a plain amount. */
+export const isSum = (text: string) => /[-+*/−–×÷x]/i.test(text)
+/**
+ * What a typed planned amount means: "500" sets it, "100/2" works it out, and starting with a sign changes what's planned, like "+2.50" or "/2".
+ * Multiplying and dividing come first. Null when it doesn't make sense or goes below zero.
+ */
 export function typedPlan(text: string, planned: number): number | null {
-  const m = /^([+-]?)\s*(\$?[\d.,]+)$/.exec(text.trim()), n = m && cents(m[2])
-  if (!m || n === null) return null
-  const to = m[1] === '+' ? planned + n : m[1] === '-' ? planned - n : n
-  return to < 0 ? null : to
+  const t = text.trim().replace(/^=\s*/, '').replace(/[−–×÷x]/gi, (c) => SIGNS[c]).replace(/\s*([-+*/])\s*/g, '$1'), [first, ...rest] = t.split(/([-+*/])/)
+  if (!rest.length) return cents(first)
+  const scaled = /[*/]/.test(t) // "x 1.075" is fine, but amounts on their own have two decimals at most
+  const read = (s: string) => /^\$?(\d{1,7}(\.\d*)?|\.\d+)$/.test(s.replace(/,/g, '')) && (scaled || cents(s) !== null) ? +s.replace(/[$,]/g, '') : NaN
+  let sum = 0, term = first === '' ? planned / 100 : read(first)
+  for (let i = 0; i < rest.length; i += 2) {
+    const n = read(rest[i + 1])
+    if (rest[i] === '*') term *= n
+    else if (rest[i] === '/') term /= n
+    else { sum += term; term = rest[i] === '-' ? -n : n }
+  }
+  const to = Math.round(+((sum + term) * 100).toFixed(4))
+  return Number.isFinite(to) && to >= 0 && to < 1e9 ? to : null
 }
 
 export type Line = {

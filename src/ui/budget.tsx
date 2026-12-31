@@ -1,5 +1,6 @@
-import { useState, type FormEvent } from 'react'
-import { addMonths, cents, merchantKey, money, monthOf, monthView, heirs, planOp, removeGroup, removeItem, suggest, typical } from '../lib/budget.ts'
+import { useRef, useState, type FormEvent, type RefObject } from 'react'
+import { flushSync } from 'react-dom'
+import { addMonths, cents, merchantKey, money, monthOf, monthView, heirs, planOp, removeGroup, removeItem, suggest, isSum, typedPlan, typical } from '../lib/budget.ts'
 import { importRows, planRows, readFile, type FileResult } from '../lib/budgetImport.ts'
 import { del, newId, put, set as change } from '../lib/changes.ts'
 import { fmt, shortDate } from '../lib/dates.ts'
@@ -12,6 +13,18 @@ export const monthName = (m: string, year = false) => fmt(m, year ? { month: 'lo
 const plain = (c: number) => (c / 100).toFixed(2)
 const Money = ({ label, value, set, focus }: { label: string; value: string; set: (v: string) => void; focus?: boolean }) =>
   <label>{label}<input inputMode="decimal" autoComplete="off" placeholder="0.00" value={value} autoFocus={focus} onChange={(e) => set(e.target.value)} /></label>
+
+/** What a sum comes to, and the signs a phone's number keypad doesn't have. */
+export function SumHelp({ box, text, set, planned }: { box: RefObject<HTMLInputElement | null>; text: string; set: (v: string) => void; planned: number }) {
+  const to = isSum(text) ? typedPlan(text, planned) : null
+  function add(sign: string) {
+    const el = box.current!, from = el.selectionStart ?? text.length, end = el.selectionEnd ?? from
+    flushSync(() => set(text.slice(0, from) + sign + text.slice(end)))
+    el.focus(); el.setSelectionRange(from + 1, from + 1)
+  }
+  return <span className="sumhelp num"><span className="signs">{([['+', 'Plus'], ['-', 'Minus'], ['×', 'Times'], ['÷', 'Divided by']] as const).map(([s, name]) => <button key={s} type="button" tabIndex={-1} aria-label={name} onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()} onClick={(e) => { e.stopPropagation(); add(s) }}>{s === '-' ? '−' : s}</button>)}</span>
+    <span className="is" role="status">{to !== null && `= ${money(to)}`}</span></span>
+}
 
 export function ItemOptions({ income, keep }: { income?: boolean; keep?: string | null }) {
   const { rows } = useApp()
@@ -34,7 +47,7 @@ export const TxRow = ({ t }: { t: Tx }) => {
 /** One category for one month. Its planned amount can change at any time. */
 export function ItemSheet({ id, month }: { id: string; month: string }) {
   const a = useApp(), item = a.rows.budget_items.find((i) => i.id === id), v = monthView(a.rows, a.home.budget_start, month, a.today)
-  const [text, setText] = useState(''), [move, setMove] = useState(''), [error, setError] = useState('')
+  const [text, setText] = useState(''), [move, setMove] = useState(''), [error, setError] = useState(''), box = useRef<HTMLInputElement>(null)
   if (!item) return <Dialog title="Category removed"><p>This category was deleted.</p></Dialog>
   const line = v.lines.find((l) => l.item.id === id), inc = v.income.find((l) => l.item.id === id), planned = (line ?? inc)!.planned
   const txs = a.rows.transactions.filter((t) => t.item_id === id && t.month === month).sort((x, y) => y.date.localeCompare(x.date)), usual = typical(a.rows, id, month, a.today)
@@ -43,6 +56,7 @@ export function ItemSheet({ id, month }: { id: string; month: string }) {
     if (to < 0) return setError(`That’s more than the ${money(planned)} planned.`)
     a.run([planOp(a.rows, item, month, to)], `${item.name} is now ${money(to)}`); setText('')
   }
+  const work = () => { const to = typedPlan(text, planned); if (to === null) return setError('That doesn’t work out to an amount. Try something like +2.50 or 100/2.'); setError(''); save(to) }
   const give = (n: number) => {
     if (!n) return setError('Enter an amount above zero.')
     a.run([moveOp(a, id, month, n)], n > 0 ? `${money(n)} moved to ${item.name}` : `${money(-n)} moved back to Overflow`); setMove('')
@@ -59,9 +73,9 @@ export function ItemSheet({ id, month }: { id: string; month: string }) {
       </dl>
       {inc && !v.history && <p className="soft sm">{planned ? 'The budget counts this monthly amount, whatever the paychecks come to.' : 'With no monthly amount, the budget counts what arrives.'}</p>}
       {!v.history && <>
-        <Money label={planned ? 'Change the planned amount' : 'Planned amount'} value={text} set={setText} />
-        <div className="row wrap">{planned > 0 && <><button className="btn" onClick={act((c) => save(planned + c))}>Add</button><button className="btn" onClick={act((c) => save(planned - c))}>Subtract</button></>}
-          <button className="btn p" onClick={act(save)}>{planned ? 'Set to this' : 'Save'}</button></div>
+        <div><label>{planned ? 'Change the planned amount' : 'Planned amount'}<input ref={box} inputMode="decimal" autoComplete="off" placeholder="0.00" value={text} onChange={(e) => { setText(e.target.value); setError('') }} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); work() } }} /></label><SumHelp box={box} text={text} set={setText} planned={planned} /></div>
+        <div className="row wrap">{planned > 0 && !isSum(text) && <><button className="btn" onClick={act((c) => save(planned + c))}>Add</button><button className="btn" onClick={act((c) => save(planned - c))}>Subtract</button></>}
+          <button className="btn p" onClick={work}>{planned && !isSum(text) ? 'Set to this' : 'Save'}</button></div>
         {usual !== null && usual > 0 && <button className="chip" style={{ justifySelf: 'start' }} onClick={() => save(usual)}>Use recent average, {money(usual)}</button>}
         {line && <>
         {line.left < 0 && <button className="btn p" onClick={() => give(-line.left)}>Cover {money(-line.left)} from Overflow</button>}

@@ -164,3 +164,7 @@ dialog.love[open]{animation:fade .4s}
 @keyframes float{0%{opacity:0;transform:translateY(0) rotate(-12deg)}15%{opacity:.75}to{opacity:0;transform:translateY(-95vh) rotate(16deg)}}
 }
 @media(prefers-reduced-motion:reduce){.hearts{display:none}}
+
+/* sums in planned amounts */
+.cat .line.typing{flex-wrap:wrap}.sumhelp{display:flex;align-items:center;gap:8px;width:100%}.sumhelp .is{flex:1;text-align:right;font-weight:600;color:var(--sage)}.sumhelp .signs{display:none;gap:6px}.sumhelp .signs button{width:48px;height:44px;border-radius:12px;background:var(--sand);text-align:center;font-size:21px;font-weight:600}.sh .sumhelp{margin-top:8px}
+@media(pointer:coarse){.sumhelp .signs{display:flex}}

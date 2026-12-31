@@ -178,7 +178,10 @@ test('a dragged category lands where it was dropped, and hidden ones keep their 
 
 test('a typed amount sets the plan, and a plus or minus changes it', () => {
   assert.deepEqual(['500', '$1,234.50', '+25', '- 25.50', '-100', '0'].map((x) => typedPlan(x, 10000)), [50000, 123450, 12500, 7450, 0, 0])
-  for (const bad of ['-100.01', 'abc', '', '+', '1.234', '5+5', '--5']) assert.equal(typedPlan(bad, 10000), null, bad)
+  for (const bad of ['-100.01', 'abc', '', '+', '1.234', '1.234+1', '--5', '5+', '5 5', '100/0', '5*-2', '9999999*9', '5-6', '1e3', '1/3/']) assert.equal(typedPlan(bad, 10000), null, bad)
+  // Sums, on their own or starting from the $100.00 already planned.
+  const sums = { '100/2': 5000, '=100/2': 5000, '+2.50': 10250, '-1.70': 9830, '5+5': 1000, '2+3*4': 1400, '10-4-3': 300, '100/3': 3333, '200/3': 6667, '1,200 / 12': 10000, '$40 × 1.075': 4300, '/2': 5000, '÷4': 2500, '*1.5': 15000, '+100/2': 15000, '−1.70': 9830, '0.1+0.2': 30, '1.005*1': 101, '60x3': 18000, '500.00+20': 52000 }
+  for (const [typed, is] of Object.entries(sums)) assert.equal(typedPlan(typed, 10000), is, typed)
 })
 
 test('sending what is left to Overflow empties the category, but never a fund\'s earlier savings', () => {
