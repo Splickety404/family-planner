@@ -35,14 +35,15 @@ export type AppState = {
 export const AppContext = createContext<AppState>(null!)
 export const useApp = () => useContext(AppContext)
 
-export const COLORS: Record<string, [name: string, dark: string, light: string]> = {
-  sage: ['Sage', '#5c7556', '#dde6d6'], blush: ['Blush', '#a85f58', '#f4ddd7'], gold: ['Gold', '#80642a', '#efe2c4'],
+export const COLORS: Record<string, [name: string, dark: string, light: string, bright?: string]> = {
+  sage: ['Sage', '#5c7556', '#dde6d6'], blush: ['Blush', '#a85f58', '#f4ddd7'], gold: ['Yellow', '#755600', '#ffe58a', '#f2b90d'],
   sky: ['Sky', '#4c6f8a', '#d8e5ed'], lavender: ['Lavender', '#75628f', '#e5deee'], plum: ['Plum', '#8a4f6d', '#f0dae4'],
   teal: ['Teal', '#3f7672', '#d3e6e3'], ginger: ['Ginger', '#a0562f', '#f6dfcd'], stone: ['Stone', '#6a6055', '#e8e1d6'],
 }
+/** `--c` is dark enough for words. `--dot` is for solid marks, where a dark yellow would look brown. */
 export const tint = (color: string | null | undefined): CSSProperties => {
-  const [, c, t] = COLORS[color ?? ''] ?? COLORS.stone
-  return { '--c': c, '--tint': t } as CSSProperties
+  const [, c, t, dot = c] = COLORS[color ?? ''] ?? COLORS.stone
+  return { '--c': c, '--tint': t, '--dot': dot } as CSSProperties
 }
 export const peopleColor = (a: Pick<AppState, 'people' | 'home'>, ids: string[]) =>
   ids.length > 1 ? a.home.both_color : a.people.find((p) => p.id === ids[0])?.color ?? 'stone'
