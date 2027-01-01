@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { changeEvent, deleteEvent, newId, put, type Scope } from '../lib/changes.ts'
 import { addDays, daysBetween, describeRepeat, fmt, fmtTime, lands, minusMinutes, weekday } from '../lib/dates.ts'
-import type { CalEvent } from '../lib/types.ts'
+import type { CalEvent, EventType } from '../lib/types.ts'
 import { byPlace, eventColor, eventIcon, names, tint, typeOf, useApp, type Sheet } from './app.ts'
 import { describeRemind } from '../../supabase/functions/reminders/when.ts'
 import { ColorField, Dialog, RepeatField, startsCustom, SymbolField, TaskRow, TimeField, WhoField } from './bits.tsx'
@@ -62,11 +62,21 @@ const blank = (household_id: string, me: string, date: string, type_id: string |
   location: '', notes: '', guests: '', travel_minutes: null, repeat_unit: null, repeat_every: 1, repeat_days: [], repeat_until: null, skipped: [], remind_minutes: 30,
 })
 
+const birthday = (types: EventType[], id: string | null) => /birthday/i.test(types.find((t) => t.id === id)?.name ?? '')
+
 export function EventForm({ event, date }: { event: CalEvent | null; date: string }) {
   const a = useApp(), types = byPlace(a.rows.event_types)
   const [v, setV] = useState<CalEvent>(() => event ? { ...event, starts_on: date, ends_on: addDays(date, daysBetween(event.starts_on, event.ends_on)) } : blank(a.home.id, a.me.id, date, types[0]?.id ?? null))
   const [custom, setCustom] = useState(() => startsCustom(v)), [error, setError] = useState('')
   const set = (x: Partial<CalEvent>) => setV((o) => ({ ...o, ...x }))
+  // Birthdays come back every year. Choosing another type takes that away again, unless the repeat was changed by hand.
+  const [yearly, setYearly] = useState(false)
+  function pickType(type_id: string | null) {
+    const was = birthday(types, v.type_id), is = birthday(types, type_id)
+    if (is && !was && !v.repeat_unit) { set({ type_id, repeat_unit: 'year', repeat_every: 1, repeat_days: [], repeat_until: null }); setCustom(false); return setYearly(true) }
+    if (!is && yearly && v.repeat_unit === 'year' && v.repeat_every === 1) set({ type_id, repeat_unit: null, repeat_until: null }); else set({ type_id })
+    setYearly(false)
+  }
   function save(ev: FormEvent) {
     ev.preventDefault()
     const { id, household_id, skipped, ...rest } = v as CalEvent & { created_at?: string; updated_at?: string }
@@ -102,7 +112,7 @@ export function EventForm({ event, date }: { event: CalEvent | null; date: strin
         </div>
         <RemindField v={v} set={(remind_minutes) => set({ remind_minutes })} />
         <WhoField value={v.member_ids} set={(member_ids) => set({ member_ids })} />
-        <label>Type<select value={v.type_id ?? ''} onChange={(e) => set({ type_id: e.target.value || null })}>{!v.type_id && <option value="">No type</option>}{types.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
+        <label>Type<select value={v.type_id ?? ''} onChange={(e) => pickType(e.target.value || null)}>{!v.type_id && <option value="">No type</option>}{types.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
         <RepeatField value={v} set={set} custom={custom} setCustom={setCustom} />
         <ColorField label="Color" value={v.color} set={(color) => set({ color })} auto="Automatic" />
         <SymbolField value={v.icon} set={(icon) => set({ icon })} auto="Match the type" />
