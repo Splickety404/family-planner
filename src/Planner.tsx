@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { monthOf } from './lib/budget.ts'
 import { todayLocal } from './lib/dates.ts'
 import { Store, type Remote } from './lib/store.ts'
@@ -11,6 +11,7 @@ import { BudgetItemForm, GroupForm, ImportSheet, ItemSheet, OverflowSheet, TxFor
 import { EventForm, EventSheet, ScopeSheet } from './ui/events.tsx'
 import { CardsSheet, RequestsSheet } from './ui/extras.tsx'
 import { Icon } from './ui/Icon.tsx'
+import { Arrivals, Landings, type Show } from './ui/arrivals.tsx'
 import { LetterCall, LettersSheet, LetterView, sweethearts } from './ui/letters.tsx'
 import { HolidaySheet, ListsSheet, LookSheet, PeopleSheet, TypeForm } from './ui/settings.tsx'
 import { TaskForm, TaskSheet } from './ui/tasks.tsx'
@@ -35,6 +36,9 @@ export function Planner({ remote, userId, signOut }: { remote: Remote; userId: s
   const snap = useSyncExternalStore(store.subscribe, store.get), today = useToday()
   const [tab, setTab] = useState(hash), [sheet, setSheet] = useState<Sheet | null>(null), [toast, setToast] = useState<{ text: string; back?: Op[] } | null>(null)
   const [view, setView] = useState<CalView>('month'), [day, setDay] = useState(today), [list, setList] = useState(''), [month, setMonth] = useState<string | null>(null)
+  // While new events land, the calendar covers the page. That page stays as it was underneath, so going back is exact.
+  const [show, setShow] = useState<Show | null>(null), place = useRef(0), shown = !!show
+  useLayoutEffect(() => { if (shown) { place.current = scrollY; scrollTo({ top: 0, behavior: 'instant' }); return () => scrollTo({ top: place.current, behavior: 'instant' }) } }, [shown])
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => { const f = () => { setTab(hash()); setSheet(null); scrollTo({ top: 0, behavior: 'instant' }) }; addEventListener('hashchange', f); return () => removeEventListener('hashchange', f) }, [])
   const note = useCallback((t: { text: string; back?: Op[] }) => { setToast(t); clearTimeout(timer.current); timer.current = setTimeout(() => setToast(null), 6000) }, [])
@@ -55,15 +59,19 @@ export function Planner({ remote, userId, signOut }: { remote: Remote; userId: s
   const add = () => setSheet(tab === 'tasks' ? { kind: 'taskForm', task: null, start: taskStart() } : tab === 'budget' ? { kind: 'tx', tx: null, month: budgetMonth } : { kind: 'add' })
   const taskStart = () => ({ ...(snap.rows.task_lists.some((l) => l.id === list) && { list_id: list }), ...(app.people.some((p) => p.id === list) && { member_ids: [list] }) })
   const on = tab === 'calendar' ? day : today
+  const at = show ? 'calendar' : tab
   return (
     <AppContext value={app}>
-      <nav id="nav" aria-label="Main" style={{ '--tabs': tabs.length } as React.CSSProperties}><span className="side brand"><Icon name="house" /> Family planner</span>{tabs.map(([k, name]) => <button key={k} aria-current={tab === k ? 'page' : undefined} onClick={() => { location.hash = k }}><Icon name={k === 'home' ? 'home' : k} /><span>{name}</span></button>)}</nav>
+      <nav id="nav" aria-label="Main" style={{ '--tabs': tabs.length, '--at': Math.max(0, tabs.findIndex(([k]) => k === at)) } as React.CSSProperties}><span className="side brand"><Icon name="house" /> Family planner</span>{tabs.map(([k, name]) => <button key={k} aria-current={at === k ? 'page' : undefined} onClick={() => { location.hash = k }}><Icon name={k === 'home' ? 'home' : k} /><span>{name}</span></button>)}</nav>
       <main>
         {(!snap.online || snap.waiting > 2) && <div className="status" role="status">{snap.online ? 'Saving…' : 'Offline. '}{!snap.online && (snap.waiting ? `${snap.waiting} ${snap.waiting === 1 ? 'change' : 'changes'} will save when you’re back.` : 'Showing your last saved copy.')}</div>}
-        {tab === 'home' ? <Home /> : tab === 'calendar' ? <Calendar view={view} setView={setView} day={day} setDay={setDay} /> : tab === 'tasks' ? <Tasks list={list} setList={setList} /> : tab === 'budget' && owner ? <Budget month={budgetMonth} setMonth={setMonth} /> : <More />}
+        {show && <Calendar view="month" setView={() => {}} day={show.day} setDay={() => {}} show={show} />}
+        <div style={{ display: show ? 'none' : 'contents' }}>{tab === 'home' ? <Home /> : tab === 'calendar' ? <Calendar view={view} setView={setView} day={day} setDay={setDay} /> : tab === 'tasks' ? <Tasks list={list} setList={setList} /> : tab === 'budget' && owner ? <Budget month={budgetMonth} setMonth={setMonth} /> : <More />}</div>
       </main>
-      {tab !== 'more' && <button id="add" onClick={add}><Icon name="plus" />Add</button>}
-      <LetterCall busy={!!sheet} reading={sheet?.kind === 'letter' ? sheet.id : null} />
+      {tab !== 'more' && !show && <button id="add" onClick={add}><Icon name="plus" />Add</button>}
+      <LetterCall busy={!!sheet || !!show} reading={sheet?.kind === 'letter' ? sheet.id : null} />
+      <Arrivals busy={!!sheet || !!show} synced={snap.synced} start={setShow} />
+      {show && <Landings show={show} setShow={setShow} />}
       {sheet && <SheetView key={JSON.stringify([sheet.kind, 'id' in sheet && sheet.id])} sheet={sheet} day={on} />}
       <div id="toast" role="status" className={toast ? 'on' : ''}><span className="grow">{toast?.text}</span>{toast?.back && toast.back.length > 0 && <button onClick={() => { store.change(toast.back!); setToast(null) }}>Undo</button>}</div>
     </AppContext>

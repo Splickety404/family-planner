@@ -1,9 +1,11 @@
-import { Fragment, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { addDays, addMonths, daysBetween, eventsOn, fmt, fmtTime, shortDate, weekStart, type Occurrence } from '../lib/dates.ts'
 import { holidaysOn } from '../lib/holidays.ts'
 import { changeEvent, dragged } from '../lib/changes.ts'
-import { cut, weekBars } from '../lib/month.ts'
+import { beat } from '../lib/arrivals.ts'
+import { cut, weekBars, type Bar } from '../lib/month.ts'
 import { eventColor, peopleColor, tint, useApp } from '../ui/app.ts'
+import type { Show } from '../ui/arrivals.tsx'
 import { carries, useCarry } from '../ui/carry.ts'
 import { EventRow, Holiday, TaskRow, Top } from '../ui/bits.tsx'
 import { Icon } from '../ui/Icon.tsx'
@@ -52,7 +54,7 @@ function TimeGrid({ days, pick }: { days: string[]; pick: (d: string) => void })
 /** Rows of events each week shows before "+2". */
 const LANES = 4
 const pen = document.createElement('canvas').getContext('2d')!
-function Month({ first, start, weeks, day, setDay }: { first: string; start: string; weeks: number; day: string; setDay: (d: string) => void }) {
+function Month({ first, start, weeks, day, setDay, show }: { show?: Show; first: string; start: string; weeks: number; day: string; setDay: (d: string) => void }) {
   const a = useApp(), box = useRef<HTMLDivElement>(null), [look, setLook] = useState({ cell: 0, font: '' })
   // Measured, so each name shows as many letters as the screen has room for.
   useLayoutEffect(() => {
@@ -62,23 +64,33 @@ function Month({ first, start, weeks, day, setDay }: { first: string; start: str
     return () => watch.disconnect()
   }, [])
   const width = (s: string) => { pen.font = look.font; return pen.measureText(s).width }
-  return <div className="month" ref={box}>{'SMTWTFS'.split('').map((x, i) => <div key={i} className="wd">{x}</div>)}{Array.from({ length: weeks }, (_, w) => {
+  const fresh = show && new Set(show.list.map((l) => l.event.id))
+  return <div className={'month' + (show ? ' show' : '')} ref={box}>{'SMTWTFS'.split('').map((x, i) => <div key={i} className="wd">{x}</div>)}{Array.from({ length: weeks }, (_, w) => {
     const sunday = addDays(start, w * 7), days = Array.from({ length: 7 }, (_, i) => addDays(sunday, i))
-    const bars = weekBars(a.rows.events, sunday, days.flatMap((d) => holidaysOn(d, a.home.holidays).map((n) => ({ day: d, id: n, text: n }))),
-      a.rows.tasks.filter((t) => t.due && !t.done_at && t.due >= sunday && t.due <= days[6]).map((t) => ({ day: t.due!, id: t.id, text: t.title })))
+    const lay = (top?: Set<string>) => weekBars(a.rows.events, sunday, days.flatMap((d) => holidaysOn(d, a.home.holidays).map((n) => ({ day: d, id: n, text: n }))),
+      a.rows.tasks.filter((t) => t.due && !t.done_at && t.due >= sunday && t.due <= days[6]).map((t) => ({ day: t.due!, id: t.id, text: t.title })), top)
+    let bars = lay()
+    // One that would be tucked behind "+2" gets a top row while it's being shown.
+    if (fresh && bars.some((b) => b.lane >= LANES && b.event && fresh.has(b.event.id))) bars = lay(fresh)
+    const landing = (b: Bar) => {
+      const i = show && b.event ? show.list.findIndex((l) => l.event.id === b.event!.id) : -1
+      if (i < 0) return null
+      const l = show!.list[i], n = l.dates.indexOf(b.date!)
+      return i >= show!.landed ? { name: ' wait' } : n < 0 ? null : { name: ' slam', style: { animationDelay: `${n * beat(l) + (b.before ? 110 : 0)}ms`, '--big': b.days > 1 ? 1.9 : 3.4 } as CSSProperties }
+    }
     const on = (i: number) => bars.filter((b) => b.from <= i && i < b.from + b.days)
     return <div className="week" key={sunday}>
       {days.map((d, i) => { const n = on(i).length, more = on(i).filter((b) => b.lane >= LANES).length
         return <Fragment key={d}><button className={(d.slice(0, 7) !== first.slice(0, 7) ? 'out ' : '') + (d === a.today ? 'now ' : '') + (d === day ? 'sel' : '')} style={{ gridColumn: i + 1 }} data-day={d} aria-label={`${fmt(d, { month: 'long', day: 'numeric' })}, ${n} ${n === 1 ? 'item' : 'items'}`} onClick={() => setDay(d)}><em>{+d.slice(8)}</em></button>
           {more > 0 && <span className="more" aria-hidden="true" style={{ gridColumn: i + 1, gridRow: LANES + 2 }}>+{more}</span>}</Fragment> })}
-      {bars.filter((b) => b.lane < LANES).map((b) => <span key={b.key} aria-hidden="true" {...(b.event && carries(b.event, b.date!))} title={b.text} className={'p' + (b.task ? ' task' : '') + (b.before ? ' before' : '') + (b.after ? ' after' : '')}
-        style={{ ...tint(b.event ? eventColor(a, b.event) : b.task ? peopleColor(a, a.rows.tasks.find((t) => t.id === b.task)!.member_ids) : 'stone'), gridColumn: `${b.from + 1} / span ${b.days}`, gridRow: b.lane + 2 }}
-        onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setDay(days[b.from + Math.min(b.days - 1, Math.max(0, Math.floor((e.clientX - r.left) / r.width * b.days)))]) }}>{look.cell ? cut(b.text, look.cell * b.days - 9, width) : ''}</span>)}
+      {bars.filter((b) => b.lane < LANES).map((b) => { const drop = landing(b); return <span key={b.key} data-bar={b.key} aria-hidden="true" {...(b.event && carries(b.event, b.date!))} title={b.text} className={'p' + (b.task ? ' task' : '') + (b.before ? ' before' : '') + (b.after ? ' after' : '') + (drop?.name ?? '')}
+        style={{ ...tint(b.event ? eventColor(a, b.event) : b.task ? peopleColor(a, a.rows.tasks.find((t) => t.id === b.task)!.member_ids) : 'stone'), gridColumn: `${b.from + 1} / span ${b.days}`, gridRow: b.lane + 2, ...drop?.style }}
+        onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setDay(days[b.from + Math.min(b.days - 1, Math.max(0, Math.floor((e.clientX - r.left) / r.width * b.days)))]) }}>{look.cell ? cut(b.text, look.cell * b.days - 9, width) : ''}</span> })}
     </div>
   })}</div>
 }
 
-export function Calendar({ view, setView, day, setDay }: { view: CalView; setView: (v: CalView) => void; day: string; setDay: (d: string) => void }) {
+export function Calendar({ view, setView, day, setDay, show }: { /** New events landing one by one. */ show?: Show; view: CalView; setView: (v: CalView) => void; day: string; setDay: (d: string) => void }) {
   const a = useApp(), first = day.slice(0, 8) + '01', start = weekStart(first), weeks = Math.ceil(daysBetween(start, addMonths(first, 1)) / 7), ws = weekStart(day)
   const title = view === 'month' ? fmt(day, { month: 'long', year: 'numeric' }) : view === 'week' ? `${fmt(ws, { month: 'short', day: 'numeric' })} to ${fmt(addDays(ws, 6), { month: 'short', day: 'numeric' })}` : view === 'day' ? fmt(day, { weekday: 'long', month: 'short', day: 'numeric' }) : 'From ' + fmt(day, { month: 'short', day: 'numeric' })
   const move = (n: number) => setDay(view === 'month' ? addMonths(day, n) : addDays(day, view === 'day' ? n : 7 * n))
@@ -97,7 +109,7 @@ export function Calendar({ view, setView, day, setDay }: { view: CalView; setVie
     <div className="seg" style={{ maxWidth: 460 }}>{(['month', 'week', 'day', 'agenda'] as const).map((v) => <button key={v} aria-pressed={v === view} onClick={() => setView(v)}>{v[0].toUpperCase() + v.slice(1)}</button>)}</div>
     <div className="row sp" style={{ margin: '10px 0' }}><button className="ib" aria-label="Previous" onClick={() => move(-1)}><Icon name="left" /></button><div className="row"><h2>{title}</h2>{day !== a.today && <button className="btn" onClick={() => setDay(a.today)}>Today</button>}</div><button className="ib" aria-label="Next" onClick={() => move(1)}><Icon name="right" /></button></div>
     <div ref={box} onPointerDown={onPointerDown}>
-    {view === 'month' && <div className="calm"><Month first={first} start={start} weeks={weeks} day={day} setDay={setDay} />
+    {view === 'month' && <div className="calm"><Month first={first} start={start} weeks={weeks} day={day} setDay={setDay} show={show} />
       <div className="sec"><h2>{fmt(day, { weekday: 'long', month: 'long', day: 'numeric' })}</h2><div className="items" data-day={day}><DayList d={day} /></div></div></div>}
     {view === 'week' && <TimeGrid days={Array.from({ length: 7 }, (_, i) => addDays(ws, i))} pick={(d) => { setDay(d); setView('day') }} />}
     {view === 'day' && <TimeGrid days={[day]} pick={() => {}} />}

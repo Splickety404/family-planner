@@ -39,6 +39,12 @@ export function demoRemote(): Remote {
     love_letters: [{ id: 'lv', household_id: h, from_id: S, to_id: A, text: 'Thank you for making the coffee this morning, and every morning.\n\nYou make our little house feel like home.', paper: 'blush', written_at: new Date().toISOString(), opened_at: null }],
     task_steps: [step('Buy tape and paper', true, 0), step('Wrap the kids’ gifts', false, 1), step('Wrap family gifts', false, 2)],
   }
+  // ?demo&news: Sam has just added a few events.
+  if (new URLSearchParams(location.search).has('news')) {
+    const by = { added_by: S, created_at: new Date().toISOString(), member_ids: [S] }, next = addMonths(m, 1)
+    rows.member_prefs[0].events_seen_at = '2000'
+    rows.events.push(ev('Movie night', addDays(m, 15), { ...by, start_time: '19:00', type_id: 'Social' }), ev('Piano lesson', addDays(m, 5), { ...by, start_time: '16:00', type_id: 'School', ...week }), ev('Grandma visits', addDays(next, 11), { ...by, ends_on: addDays(next, 15), type_id: 'Birthday' }))
+  }
   const w = window as unknown as { demoOffline?: boolean }
   return {
     async fetch(t) { return w.demoOffline ? null : structuredClone(rows[t]) as unknown as Record<string, unknown>[] },

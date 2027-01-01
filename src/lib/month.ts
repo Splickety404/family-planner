@@ -5,7 +5,7 @@ import type { CalEvent } from './types.ts'
 export type Bar = { key: string; text: string; from: number; days: number; lane: number; /** Carries on from, or into, another week. */ before: boolean; after: boolean; event?: CalEvent; date?: string; task?: string; holiday?: boolean }
 type Extra = { day: string; id: string; text: string }
 
-export function weekBars(events: CalEvent[], start: string, holidays: Extra[], tasks: Extra[]): Bar[] {
+export function weekBars(events: CalEvent[], start: string, holidays: Extra[], tasks: Extra[], /** Events to put in the top rows. */ top?: Set<string>): Bar[] {
   const found = new Map<string, Bar>()
   for (let i = 0; i < 7; i++) for (const { event, date } of eventsOn(events, addDays(start, i))) {
     const key = event.id + date, old = found.get(key)
@@ -16,6 +16,7 @@ export function weekBars(events: CalEvent[], start: string, holidays: Extra[], t
   const one = (x: Extra, more: Partial<Bar>): Bar => ({ key: x.id + x.day, text: x.text, from: daysBetween(start, x.day), days: 1, lane: 0, before: false, after: false, ...more })
   const all = [...found.values()], long = (b: Bar) => b.days > 1 || b.before || b.after
   const bars = [...all.filter(long).sort((a, b) => a.from - b.from || b.days - a.days), ...holidays.map((h) => one(h, { holiday: true })), ...all.filter((b) => !long(b)), ...tasks.map((t) => one(t, { task: t.id }))]
+  if (top) { const rank = (b: Bar) => +!(b.event && top.has(b.event.id)); bars.sort((a, b) => rank(a) - rank(b)) }
   const taken: boolean[][] = []
   for (const b of bars) {
     const cells = Array.from({ length: b.days }, (_, i) => b.from + i)

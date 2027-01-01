@@ -27,7 +27,7 @@ export type Unlinked = { unlinked?: boolean; kept?: number; /** Repeating events
 export type PushState = 'unsupported' | 'install' | 'denied' | 'off' | 'on'
 export interface Push { state(member: string): Promise<PushState>; enable(member: string): Promise<string>; disable(): Promise<void>; test(): Promise<string> }
 export interface Box { get(k: string): string | null; set(k: string, v: string): void; remove(k: string): void; keys(): string[] }
-export type Snapshot = { rows: Rows; ready: boolean; waiting: number; online: boolean; problem: string }
+export type Snapshot = { rows: Rows; ready: boolean; waiting: number; online: boolean; problem: string; /** When everything was last fetched. */ synced: number }
 
 const CALENDAR = new Set<TableName>(['events', 'event_types', 'members', 'households'])
 const CACHE = 'planner.cache', QUEUE = 'planner.op.'
@@ -54,7 +54,7 @@ export class Store {
   private stopWatch = () => {}
   private closed = false
   private loaded = false
-  snapshot: Snapshot = { rows: empty(), ready: false, waiting: 0, online: true, problem: '' }
+  snapshot: Snapshot = { rows: empty(), ready: false, waiting: 0, online: true, problem: '', synced: 0 }
   private remote: Remote
   private user: string
   private box: Box
@@ -112,7 +112,7 @@ export class Store {
     TABLES.forEach((t, i) => { (this.base as Record<string, unknown>)[t] = all[i] })
     this.loaded = true
     this.save()
-    this.update({ online: true })
+    this.update({ online: true, synced: Date.now() })
   }
 
   private soon(t: TableName) { clearTimeout(this.timers.get(t)); this.timers.set(t, setTimeout(() => void this.reload(t), 250)) }

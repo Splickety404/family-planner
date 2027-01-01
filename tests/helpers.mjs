@@ -29,6 +29,7 @@ export async function setup() {
   await db.exec(await read('../supabase/migrations/0011_requests.sql'))
   await db.exec(await read('../supabase/migrations/0012_love_letters.sql'))
   await db.exec(await read('../supabase/migrations/0013_calendar_requests.sql'))
+  await db.exec(await read('../supabase/migrations/0014_new_events.sql'))
   const as = async (uid, sql, role = 'authenticated') => {
     await db.exec(`select set_config('test.uid', '${uid}', false); set role ${role}`)
     try { return await db.query(sql) } finally { await db.exec('reset role') }

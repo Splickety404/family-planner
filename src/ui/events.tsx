@@ -94,8 +94,8 @@ export function EventForm({ event, date }: { event: CalEvent | null; date: strin
   const first = v.repeat_nth ? nextLanding({ ...v, repeat_every: 1 }, v.starts_on, addDays(v.starts_on, -1)) : null
   function save(ev: FormEvent) {
     ev.preventDefault()
-    const { id, household_id, skipped, ...rest } = v as CalEvent & { created_at?: string; updated_at?: string }
-    delete rest.created_at; delete rest.updated_at
+    const { id, household_id, skipped, ...rest } = v as CalEvent & { updated_at?: string }
+    delete rest.created_at; delete rest.updated_at; delete rest.added_by
     const edited = { ...rest, title: v.title.trim(), end_time: v.start_time ? v.end_time || null : null }
     if (!edited.title) return setError('Give the event a title.')
     if (v.ends_on < v.starts_on) return setError('The end date is before the start date.')

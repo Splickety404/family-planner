@@ -8,6 +8,8 @@ export type CalEvent = Repeat & {
   id: string; household_id: string; title: string; starts_on: string; ends_on: string; start_time: string | null; end_time: string | null
   type_id: string | null; member_ids: string[]; color: string | null; icon: string | null; location: string; notes: string; guests: string
   travel_minutes: number | null; skipped: string[]; remind_minutes: number | null
+  /** Both filled in by the database. */
+  added_by?: string | null; created_at?: string
   /** Set only on events added in Google, which the app shows but doesn't change. */
   google_link?: string
 }
@@ -37,7 +39,7 @@ export type Widget = [name: string, size: 1 | 2, extra?: string | Partial<import
 export type AppRequest = { id: string; household_id: string; asked_by: string | null; text: string; status: 'new' | 'question' | 'ready' | 'live' | 'declined'; reply: string; answer: string; asked_at: string }
 /** Only the writer and the reader can see it. */
 export type Letter = { id: string; household_id: string; from_id: string; to_id: string; text: string; paper: string; written_at: string; opened_at: string | null }
-export type Prefs = { id: string; widgets: Widget[]; event_reminders?: boolean; morning_summary?: boolean; event_news?: boolean }
+export type Prefs = { id: string; widgets: Widget[]; event_reminders?: boolean; morning_summary?: boolean; event_news?: boolean; /** The newest event from someone else this person has been shown. */ events_seen_at?: string }
 
 export type Tables = {
   households: Household; members: Member; member_prefs: Prefs; event_types: EventType
