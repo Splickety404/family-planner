@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { changeEvent, deleteEvent, newId, put, type Scope } from '../lib/changes.ts'
-import { addDays, daysBetween, describeRepeat, fmt, fmtTime, lands, minusMinutes, weekday } from '../lib/dates.ts'
+import { addDays, daysBetween, describeRepeat, fmt, fmtTime, lands, minusMinutes, nextLanding, weekday } from '../lib/dates.ts'
 import type { CalEvent, EventType } from '../lib/types.ts'
 import { byPlace, eventColor, eventIcon, names, tint, typeOf, useApp, type Sheet } from './app.ts'
 import { daysBefore, describeRemind, remindAt, remindMinutes } from '../../supabase/functions/reminders/when.ts'
@@ -27,7 +27,7 @@ export function EventSheet({ id, date }: { id: string; date: string }) {
   return (
     <Dialog title={e.title}>
       <div className="ev k" style={tint(eventColor(a, e))}><Icon name={eventIcon(a, e)} /><div><b>{longDate(date)}{span > 0 && ` to ${longDate(addDays(date, span))}`}</b>
-        <span>{e.start_time ? fmtTime(e.start_time) + (e.end_time ? ' to ' + fmtTime(e.end_time) : '') : 'All day'}{e.repeat_unit && ', ' + describeRepeat(e).toLowerCase()}</span></div></div>
+        <span>{e.start_time ? fmtTime(e.start_time) + (e.end_time ? ' to ' + fmtTime(e.end_time) : '') : 'All day'}{e.repeat_unit && ', ' + describeRepeat(e, e.starts_on).replace(/^./, (c) => c.toLowerCase())}</span></div></div>
       <p>{typeOf(a, e)?.name ?? 'Event'}, {names(a, e.member_ids)}
         {e.location && <><br /><a href={'https://maps.apple.com/?q=' + encodeURIComponent(e.location)} target="_blank" rel="noreferrer">{e.location}</a></>}
         {e.travel_minutes && <><br />{e.travel_minutes} minutes to get there{e.start_time && `, leave by ${fmtTime(minusMinutes(e.start_time, e.travel_minutes))}`}</>}
@@ -86,10 +86,12 @@ export function EventForm({ event, date }: { event: CalEvent | null; date: strin
   const [yearly, setYearly] = useState(false)
   function pickType(type_id: string | null) {
     const was = birthday(types, v.type_id), is = birthday(types, type_id)
-    if (is && !was && !v.repeat_unit) { set({ type_id, repeat_unit: 'year', repeat_every: 1, repeat_days: [], repeat_until: null }); setCustom(false); return setYearly(true) }
-    if (!is && yearly && v.repeat_unit === 'year' && v.repeat_every === 1) set({ type_id, repeat_unit: null, repeat_until: null }); else set({ type_id })
+    if (is && !was && !v.repeat_unit) { set({ type_id, repeat_unit: 'year', repeat_every: 1, repeat_days: [], repeat_nth: null, repeat_until: null }); setCustom(false); return setYearly(true) }
+    if (!is && yearly && v.repeat_unit === 'year' && v.repeat_every === 1 && !v.repeat_nth) set({ type_id, repeat_unit: null, repeat_until: null }); else set({ type_id })
     setYearly(false)
   }
+  // "The 2nd Sunday" can come after the start date that was typed.
+  const first = v.repeat_nth ? nextLanding({ ...v, repeat_every: 1 }, v.starts_on, addDays(v.starts_on, -1)) : null
   function save(ev: FormEvent) {
     ev.preventDefault()
     const { id, household_id, skipped, ...rest } = v as CalEvent & { created_at?: string; updated_at?: string }
@@ -105,6 +107,10 @@ export function EventForm({ event, date }: { event: CalEvent | null; date: strin
     if (v.repeat_unit === 'week' && v.repeat_days.length && !lands(v, v.starts_on, v.starts_on)) {
       const move = Math.min(...v.repeat_days.map((d) => (d - weekday(v.starts_on) + 7) % 7))
       edited.starts_on = addDays(v.starts_on, move); edited.ends_on = addDays(v.ends_on, move)
+    }
+    if (v.repeat_nth) {
+      if (!first) return setError('The repeating stops before the first one.')
+      edited.ends_on = addDays(v.ends_on, daysBetween(v.starts_on, first)); edited.starts_on = first
     }
     if (event?.repeat_unit) return a.open({ kind: 'scope', event, date, edited })
     a.run(event ? changeEvent(a.rows, event, date, edited, 'all') : [put('events', { ...edited, id: newId(), household_id, skipped })], event ? 'Event updated' : 'Event added')
@@ -127,7 +133,8 @@ export function EventForm({ event, date }: { event: CalEvent | null; date: strin
         <RemindField v={v} set={(remind_minutes) => set({ remind_minutes })} own={own} setOwn={setOwn} />
         <WhoField value={v.member_ids} set={(member_ids) => set({ member_ids })} />
         <label>Type<select value={v.type_id ?? ''} onChange={(e) => pickType(e.target.value || null)}>{!v.type_id && <option value="">No type</option>}{types.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
-        <RepeatField value={v} set={set} custom={custom} setCustom={setCustom} />
+        <RepeatField value={v} set={set} custom={custom} setCustom={setCustom} start={v.starts_on} />
+        {first && first !== v.starts_on && <p className="soft sm">The first one will be {longDate(first)}.</p>}
         <ColorField label="Color" value={v.color} set={(color) => set({ color })} auto="Automatic" />
         <SymbolField value={v.icon} set={(icon) => set({ icon })} auto="Match the type" />
         <label>Place<input value={v.location} onChange={(e) => set({ location: e.target.value })} /></label>

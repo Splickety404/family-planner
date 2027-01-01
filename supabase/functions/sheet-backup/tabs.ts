@@ -16,7 +16,7 @@ const list = (v: unknown) => Array.isArray(v) ? v : []
 export function repeats(r: Row): string {
   if (!r.repeat_unit) return ''
   const n = Number(r.repeat_every) || 1, unit = s(r.repeat_unit), days = list(r.repeat_days).map((d) => DAYS[Number(d)])
-  return (n === 1 ? `Every ${unit}` : n === 2 ? `Every other ${unit}` : `Every ${n} ${unit}s`) + (days.length ? ' on ' + days.join(', ') : '') + (r.repeat_until ? `, until ${s(r.repeat_until)}` : '')
+  return (n === 1 ? `Every ${unit}` : n === 2 ? `Every other ${unit}` : `Every ${n} ${unit}s`) + (r.repeat_nth ? ` on the ${r.repeat_nth === -1 ? 'last' : ['1st', '2nd', '3rd', '4th'][Number(r.repeat_nth) - 1]} ${days[0]}` : days.length ? ' on ' + days.join(', ') : '') + (r.repeat_until ? `, until ${s(r.repeat_until)}` : '')
 }
 
 const by = <T extends Row>(rows: T[], ...keys: string[]) => [...rows].sort((a, b) => { for (const k of keys) { const c = s(a[k]).localeCompare(s(b[k])); if (c) return c } return 0 })

@@ -1,6 +1,6 @@
 // Shared by the app and the server programs, so both agree on when things happen.
 export type Unit = 'day' | 'week' | 'month' | 'year'
-export type Repeat = { repeat_unit: Unit | null; repeat_every: number; repeat_days: number[]; repeat_until: string | null }
+export type Repeat = { repeat_unit: Unit | null; repeat_every: number; repeat_days: number[]; repeat_until: string | null; /** Monthly or yearly on a weekday: 1 to 4, or -1 for the last. The weekday is in repeat_days. */ repeat_nth?: number | null }
 export type EventLike = Repeat & { starts_on: string; ends_on: string; skipped: string[]; start_time: string | null; title: string }
 
 // Dates are plain 'YYYY-MM-DD' text. Math runs at UTC noon so clock changes can never shift a day.
@@ -36,6 +36,10 @@ export const minusMinutes = (t: string, n: number) => {
   return `${pad(Math.floor(total / 60))}:${pad(total % 60)}`
 }
 
+/** Which of its weekdays in the month a day is: the 2nd Sunday is 2. Also whether it's the last one. */
+export const nthOf = (s: string) => { const [y, m, d] = s.split('-').map(Number); return { nth: Math.ceil(d / 7), last: d + 7 > lastDay(y, m) } }
+const onNth = (d: string, nth: number, day: number) => { const n = nthOf(d); return weekday(d) === day && (nth < 0 ? n.last : n.nth === nth) }
+
 /** Does a repeat pattern that began on `start` land on day `d`? */
 export function lands(r: Repeat, start: string, d: string): boolean {
   if (d < start || (r.repeat_until && d > r.repeat_until)) return false
@@ -47,7 +51,7 @@ export function lands(r: Repeat, start: string, d: string): boolean {
     return days.includes(weekday(d)) && (daysBetween(weekStart(start), weekStart(d)) / 7) % r.repeat_every === 0
   }
   // A pattern on the 31st uses the last day of shorter months.
-  if (day !== Math.min(sd, lastDay(y, m))) return false
+  if (r.repeat_nth ? !onNth(d, r.repeat_nth, r.repeat_days[0]) : day !== Math.min(sd, lastDay(y, m))) return false
   if (r.repeat_unit === 'month') return ((y - sy) * 12 + m - sm) % r.repeat_every === 0
   return m === sm && (y - sy) % r.repeat_every === 0
 }
@@ -75,10 +79,13 @@ export function nextLanding(r: Repeat, start: string, after: string): string | n
 }
 
 const DAY = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
-export function describeRepeat(r: Repeat): string {
+export const nthText = (nth: number, day: number) => `${nth < 0 ? 'last' : ['1st', '2nd', '3rd', '4th'][nth - 1]} ${DAY[day]}`
+/** `start` names the month of a yearly one: "the 3rd Thursday of November". */
+export function describeRepeat(r: Repeat, start?: string): string {
   if (!r.repeat_unit) return 'Does not repeat'
   const n = r.repeat_every, u = r.repeat_unit
   const base = n === 1 ? `Every ${u}` : n === 2 ? `Every other ${u}` : `Every ${n} ${u}s`
+  if (r.repeat_nth) return `${base} on the ${nthText(r.repeat_nth, r.repeat_days[0])}` + (u === 'year' && start ? ' of ' + fmt(start, { month: 'long' }) : '')
   return base + (u === 'week' && r.repeat_days.length ? ' on ' + [...r.repeat_days].sort().map((d) => (r.repeat_days.length > 2 ? DAY[d].slice(0, 3) : DAY[d])).join(', ') : '')
 }
 

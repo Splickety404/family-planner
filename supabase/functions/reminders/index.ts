@@ -38,7 +38,7 @@ async function run() {
     const people = await sql`select m.id, m.user_id, m.display_name, coalesce(p.event_reminders, true) event_reminders, coalesce(p.morning_summary, true) morning_summary
       from public.members m left join public.member_prefs p on p.id = m.id where m.household_id = ${h.id}` as unknown as Person[]
     if (!people.some((p) => p.user_id)) continue
-    const events = await sql`select id, title, member_ids, remind_minutes, location, travel_minutes, repeat_unit, repeat_every, repeat_days,
+    const events = await sql`select id, title, member_ids, remind_minutes, location, travel_minutes, repeat_unit, repeat_every, repeat_days, repeat_nth,
       to_char(starts_on, 'YYYY-MM-DD') starts_on, to_char(ends_on, 'YYYY-MM-DD') ends_on, to_char(start_time, 'HH24:MI') start_time, to_char(repeat_until, 'YYYY-MM-DD') repeat_until,
       array(select to_char(x, 'YYYY-MM-DD') from unnest(skipped) x) skipped from public.events where household_id = ${h.id} and remind_minutes is not null` as unknown as Ev[]
     const todos = await sql`select id, title, to_char(due, 'YYYY-MM-DD') due, done_at, member_ids from public.tasks where household_id = ${h.id} and done_at is null and due is not null` as unknown as Todo[]

@@ -6,7 +6,7 @@ export { zonedToUtc }
 export type AppEvent = {
   id: string; household_id: string; title: string; starts_on: string; ends_on: string; start_time: string | null; end_time: string | null
   type_id: string | null; member_ids: string[]; color: string | null; location: string; notes: string; guests: string
-  travel_minutes: number | null; repeat_unit: 'day' | 'week' | 'month' | 'year' | null; repeat_every: number; repeat_days: number[]
+  travel_minutes: number | null; repeat_unit: 'day' | 'week' | 'month' | 'year' | null; repeat_every: number; repeat_days: number[]; repeat_nth?: number | null
   repeat_until: string | null; skipped: string[]
 }
 export type Look = { types: Map<string, string | null>; people: Map<string, string>; both: string }
@@ -38,8 +38,9 @@ export function recurrence(e: AppEvent, tz: string): string[] {
   if (e.repeat_unit === 'week') rule.push('WKST=SU', 'BYDAY=' + (e.repeat_days.length ? [...e.repeat_days].sort() : [at(e.starts_on).getUTCDay()]).map((x) => DAYS[x]).join(','))
   // The 29th to 31st fall on the last day of shorter months, as they do in the app.
   const late = (to: number) => 'BYMONTHDAY=' + Array.from({ length: to - 27 }, (_, i) => 28 + i).join(',')
-  if (e.repeat_unit === 'month') rule.push(day > 28 ? late(day) : 'BYMONTHDAY=' + day, ...(day > 28 ? ['BYSETPOS=-1'] : []))
-  if (e.repeat_unit === 'year' && month === 2 && day === 29) rule.push('BYMONTH=2', late(29), 'BYSETPOS=-1')
+  if (e.repeat_nth) rule.push(...(e.repeat_unit === 'year' ? ['BYMONTH=' + month] : []), 'BYDAY=' + e.repeat_nth + DAYS[e.repeat_days[0]])
+  else if (e.repeat_unit === 'month') rule.push(day > 28 ? late(day) : 'BYMONTHDAY=' + day, ...(day > 28 ? ['BYSETPOS=-1'] : []))
+  else if (e.repeat_unit === 'year' && month === 2 && day === 29) rule.push('BYMONTH=2', late(29), 'BYSETPOS=-1')
   if (e.repeat_until) rule.push('UNTIL=' + (e.start_time ? zonedToUtc(e.repeat_until, e.start_time, tz).toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z' : compact(e.repeat_until)))
   const out = ['RRULE:' + rule.join(';')]
   if (e.skipped.length) out.push(e.start_time ? `EXDATE;TZID=${tz}:` + e.skipped.map((d) => compact(d) + 'T' + hm(e.start_time!).replace(':', '') + '00').join(',') : 'EXDATE;VALUE=DATE:' + e.skipped.map(compact).join(','))

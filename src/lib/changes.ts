@@ -91,7 +91,7 @@ export function changeEvent(rows: Rows, e: CalEvent, date: string, edited: Parti
   }
   const id = newId()
   if (scope === 'one') {
-    const single = { ...e, ...edited, id, repeat_unit: null, repeat_every: 1, repeat_days: [], repeat_until: null, skipped: [] }
+    const single = { ...e, ...edited, id, repeat_unit: null, repeat_every: 1, repeat_days: [], repeat_nth: null, repeat_until: null, skipped: [] }
     return [put('events', single), set('events', e.id, { skipped: [...e.skipped, date] }), ...linked(rows, e, (d) => d === date, id)]
   }
   return [put('events', { ...e, ...edited, id, skipped: e.skipped.filter((d) => d > date) }), set('events', e.id, { repeat_until: addDays(date, -1) }), ...linked(rows, e, (d) => !!d && d >= date, id)]

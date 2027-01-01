@@ -23,6 +23,10 @@ test('repeat rules match the app', () => {
   assert.deepEqual(recurrence(ev({ start_time: '19:30', repeat_unit: 'day', repeat_until: '2026-12-31', skipped: ['2026-12-25', '2026-12-26'] }), TZ),
     ['RRULE:FREQ=DAILY;INTERVAL=1;UNTIL=20270101T013000Z', `EXDATE;TZID=${TZ}:20261225T193000,20261226T193000`])
 })
+test('weekday-of-the-month repeats use the same words Google does', () => {
+  assert.deepEqual(recurrence(ev({ repeat_unit: 'month', repeat_days: [0], repeat_nth: 2 }), TZ), ['RRULE:FREQ=MONTHLY;INTERVAL=1;BYDAY=2SU'])
+  assert.deepEqual(recurrence(ev({ starts_on: '2026-11-26', repeat_unit: 'year', repeat_days: [5], repeat_nth: -1 }), TZ), ['RRULE:FREQ=YEARLY;INTERVAL=1;BYMONTH=11;BYDAY=-1FR'])
+})
 test('colors follow event, then type, then person', () => {
   assert.equal(colorOf(ev({ color: 'plum', type_id: 'school' }), look), 'plum')
   assert.equal(colorOf(ev({ type_id: 'school', member_ids: ['a'] }), look), 'sky')
