@@ -1,5 +1,6 @@
 import type { Repeat, Unit } from '../../supabase/functions/_shared/dates.ts'
 import type { Line as ReceiptLine } from '../../supabase/functions/_shared/receipts.ts'
+import type { Workout, WorkoutLog } from './workouts.ts'
 export type { ReceiptLine, Repeat, Unit }
 export type Household = { id: string; name: string; both_color: string; holidays: string[]; google_calendar_id?: string | null; time_zone?: string | null; google_synced_at?: string | null; google_problem?: string | null; google_sheet_id?: string | null; backup_at?: string | null; backup_problem?: string | null; budget_start?: string | null }
 export type Member = { id: string; household_id: string; user_id: string | null; display_name: string; color: string; role: string; created_at?: string }
@@ -19,6 +20,8 @@ export type Task = Repeat & {
   id: string; household_id: string; list_id: string | null; title: string; notes: string; due: string | null; member_ids: string[]
   priority: 'low' | 'medium' | 'high'; repeat_from: 'due' | 'done'; repeat_anchor: string | null
   event_id: string | null; event_date: string | null; done_at: string | null; done_by: string | null
+  /** Exercises or intervals, when the task is a workout. */
+  workout?: Workout | null
 }
 export type Step = { id: string; household_id: string; task_id: string; title: string; done: boolean; position: number }
 /** Budget amounts are whole cents. Months are written as their first day. */
@@ -39,18 +42,18 @@ export type Widget = [name: string, size: 1 | 2, extra?: string | Partial<import
 export type AppRequest = { id: string; household_id: string; asked_by: string | null; text: string; status: 'new' | 'question' | 'ready' | 'live' | 'declined'; reply: string; answer: string; asked_at: string }
 /** Only the writer and the reader can see it. */
 export type Letter = { id: string; household_id: string; from_id: string; to_id: string; text: string; paper: string; written_at: string; opened_at: string | null }
-export type Prefs = { id: string; widgets: Widget[]; event_reminders?: boolean; morning_summary?: boolean; event_news?: boolean; /** The newest event from someone else this person has been shown. */ events_seen_at?: string }
+export type Prefs = { id: string; widgets: Widget[]; event_reminders?: boolean; morning_summary?: boolean; event_news?: boolean; /** Missing until the database is ready for workouts. */ workout_sound?: boolean; /** The newest event from someone else this person has been shown. */ events_seen_at?: string }
 
 export type Tables = {
   households: Household; members: Member; member_prefs: Prefs; event_types: EventType
   events: CalEvent; google_events: GoogleEvent; task_lists: TaskList; tasks: Task; task_steps: Step
-  budget_groups: Group; budget_items: Item; budget_months: SetMonth; budget_plans: Plan; budget_moves: Move; transactions: Tx; receipts: Receipt; bank_links: BankLink; bank_accounts: BankAccount; app_requests: AppRequest; love_letters: Letter
+  budget_groups: Group; budget_items: Item; budget_months: SetMonth; budget_plans: Plan; budget_moves: Move; transactions: Tx; receipts: Receipt; bank_links: BankLink; bank_accounts: BankAccount; app_requests: AppRequest; love_letters: Letter; workout_logs: WorkoutLog
 }
 export type TableName = keyof Tables
 export type Rows = { [K in TableName]: Tables[K][] }
 // Parents come before children so a fresh copy never points at something missing.
 export const TABLES: TableName[] = ['households', 'members', 'member_prefs', 'event_types', 'events', 'google_events', 'task_lists', 'tasks', 'task_steps',
-  'budget_groups', 'budget_items', 'budget_months', 'budget_plans', 'budget_moves', 'transactions', 'receipts', 'bank_links', 'bank_accounts', 'app_requests', 'love_letters']
+  'budget_groups', 'budget_items', 'budget_months', 'budget_plans', 'budget_moves', 'transactions', 'receipts', 'bank_links', 'bank_accounts', 'app_requests', 'love_letters', 'workout_logs']
 
 type Row = Record<string, unknown>
 export type Op = { table: TableName; kind: 'insert' | 'update' | 'delete'; id: string; row?: Row }

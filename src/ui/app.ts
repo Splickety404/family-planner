@@ -7,7 +7,7 @@ export type Sheet =
   | { kind: 'event'; id: string; date: string }
   | { kind: 'eventForm'; event: CalEvent | null; date: string }
   | { kind: 'scope'; event: CalEvent; date: string; edited: (Partial<CalEvent> & { starts_on: string; ends_on: string }) | null }
-  | { kind: 'task'; id: string; message?: string }
+  | { kind: 'task'; id: string; message?: string } | { kind: 'workout'; id: string }
   | { kind: 'taskForm'; task: Task | null; start?: Partial<Task> }
   | { kind: 'budget'; id: string; month: string } | { kind: 'budgetItem'; id: string | null; group?: string } | { kind: 'budgetGroup'; id: string | null }
   | { kind: 'overflow'; month: string } | { kind: 'tx'; tx: Tx | null; month: string; item?: string } | { kind: 'import'; month: string }

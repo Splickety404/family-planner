@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { monthOf } from './lib/budget.ts'
+import { newId } from './lib/changes.ts'
 import { todayLocal } from './lib/dates.ts'
 import { Store, type Remote } from './lib/store.ts'
-import type { CalEvent, GoogleEvent, Op, Rows } from './lib/types.ts'
+import type { CalEvent, GoogleEvent, Op, Rows, Task } from './lib/types.ts'
+import { newMove } from './lib/workouts.ts'
 import { AppContext, type AppState, type Sheet } from './ui/app.ts'
 import { BankSheet } from './ui/bank.tsx'
 import { Dialog } from './ui/bits.tsx'
@@ -20,6 +22,7 @@ import { Calendar, type CalView } from './views/Calendar.tsx'
 import { Home } from './views/Home.tsx'
 import { More } from './views/More.tsx'
 import { Tasks } from './views/Tasks.tsx'
+import { WorkoutSheet } from './ui/workout.tsx'
 
 const TABS = [['home', 'Home'], ['calendar', 'Calendar'], ['tasks', 'Tasks'], ['budget', 'Budget'], ['more', 'More']] as const
 const hash = () => { const h = location.hash.slice(1); return TABS.some(([k]) => k === h) ? h : 'home' }
@@ -57,7 +60,7 @@ export function Planner({ remote, userId, signOut }: { remote: Remote; userId: s
     say: (text) => note({ text }), addMany: (b) => store.addMany(b), pages: (id) => remote.pages?.(id) ?? Promise.resolve(null), open: setSheet, close: () => setSheet(null),
   }
   const add = () => setSheet(tab === 'tasks' ? { kind: 'taskForm', task: null, start: taskStart() } : tab === 'budget' ? { kind: 'tx', tx: null, month: budgetMonth } : { kind: 'add' })
-  const taskStart = () => ({ ...(snap.rows.task_lists.some((l) => l.id === list) && { list_id: list }), ...(app.people.some((p) => p.id === list) && { member_ids: [list] }) })
+  const taskStart = (): Partial<Task> => ({ ...(list === 'workouts' && { list_id: null, workout: { kind: 'strength', plan: newId(), moves: [newMove()] } }), ...(snap.rows.task_lists.some((l) => l.id === list) && { list_id: list }), ...(app.people.some((p) => p.id === list) && { member_ids: [list] }) })
   const on = tab === 'calendar' ? day : today
   const at = show ? 'calendar' : tab
   return (
@@ -90,6 +93,7 @@ function SheetView({ sheet: s, day }: { sheet: Sheet; day: string }) {
     case 'eventForm': return <EventForm event={s.event} date={s.date} />
     case 'scope': return <ScopeSheet {...s} />
     case 'task': return <TaskSheet id={s.id} message={s.message} />
+    case 'workout': return <WorkoutSheet id={s.id} />
     case 'taskForm': return <TaskForm task={s.task} start={s.start} />
     case 'budget': return <ItemSheet id={s.id} month={s.month} />
     case 'budgetItem': return <BudgetItemForm id={s.id} group={s.group} />

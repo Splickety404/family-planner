@@ -5,6 +5,7 @@ import type { Repeat, Task, Unit } from '../lib/types.ts'
 import { COLORS, eventColor, eventIcon, peopleColor, tint, useApp, type AppState } from './app.ts'
 import { carries } from './carry.ts'
 import { Icon, SYMBOLS } from './Icon.tsx'
+import { workoutLine } from './workout.tsx'
 
 export function Avatars({ ids }: { ids: string[] }) {
   const { people } = useApp(), who = people.filter((p) => ids.includes(p.id))
@@ -45,6 +46,7 @@ export function TaskRow({ t, showDue }: { t: Task; showDue?: boolean }) {
         <b>{t.title}</b>
         <span className="m">
           {showDue && t.due && <span className={late ? 'red' : ''}>{late && 'Was due '}{shortDate(t.due, a.today)}</span>}
+          {t.workout && <span>{workoutLine(t.workout)}</span>}
           {steps.length > 0 && <span>{steps.filter((s) => s.done).length} of {steps.length} steps</span>}
           {t.repeat_unit && <span>{describeRepeat(t)}</span>}
           {t.priority === 'high' && !t.done_at && <span className="red">High priority</span>}
