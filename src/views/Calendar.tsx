@@ -1,5 +1,7 @@
+import { Fragment, useLayoutEffect, useRef, useState } from 'react'
 import { addDays, addMonths, daysBetween, eventsOn, fmt, fmtTime, shortDate, weekStart, type Occurrence } from '../lib/dates.ts'
 import { holidaysOn } from '../lib/holidays.ts'
+import { cut, weekBars } from '../lib/month.ts'
 import { eventColor, peopleColor, tint, useApp } from '../ui/app.ts'
 import { EventRow, Holiday, TaskRow, Top } from '../ui/bits.tsx'
 import { Icon } from '../ui/Icon.tsx'
@@ -45,6 +47,35 @@ function TimeGrid({ days, pick }: { days: string[]; pick: (d: string) => void })
   )
 }
 
+/** Rows of events each week shows before "+2". */
+const LANES = 4
+const pen = document.createElement('canvas').getContext('2d')!
+function Month({ first, start, weeks, day, setDay }: { first: string; start: string; weeks: number; day: string; setDay: (d: string) => void }) {
+  const a = useApp(), box = useRef<HTMLDivElement>(null), [look, setLook] = useState({ cell: 0, font: '' })
+  // Measured, so each name shows as many letters as the screen has room for.
+  useLayoutEffect(() => {
+    const measure = () => { const el = box.current; if (el) setLook({ cell: el.clientWidth / 7, font: `500 ${getComputedStyle(el).getPropertyValue('--name')} ${getComputedStyle(el).fontFamily}` }) }
+    const watch = new ResizeObserver(measure)
+    measure(); watch.observe(box.current!); void document.fonts.ready.then(measure)
+    return () => watch.disconnect()
+  }, [])
+  const width = (s: string) => { pen.font = look.font; return pen.measureText(s).width }
+  return <div className="month" ref={box}>{'SMTWTFS'.split('').map((x, i) => <div key={i} className="wd">{x}</div>)}{Array.from({ length: weeks }, (_, w) => {
+    const sunday = addDays(start, w * 7), days = Array.from({ length: 7 }, (_, i) => addDays(sunday, i))
+    const bars = weekBars(a.rows.events, sunday, days.flatMap((d) => holidaysOn(d, a.home.holidays).map((n) => ({ day: d, id: n, text: n }))),
+      a.rows.tasks.filter((t) => t.due && !t.done_at && t.due >= sunday && t.due <= days[6]).map((t) => ({ day: t.due!, id: t.id, text: t.title })))
+    const on = (i: number) => bars.filter((b) => b.from <= i && i < b.from + b.days)
+    return <div className="week" key={sunday}>
+      {days.map((d, i) => { const n = on(i).length, more = on(i).filter((b) => b.lane >= LANES).length
+        return <Fragment key={d}><button className={(d.slice(0, 7) !== first.slice(0, 7) ? 'out ' : '') + (d === a.today ? 'now ' : '') + (d === day ? 'sel' : '')} style={{ gridColumn: i + 1 }} aria-label={`${fmt(d, { month: 'long', day: 'numeric' })}, ${n} ${n === 1 ? 'item' : 'items'}`} onClick={() => setDay(d)}><em>{+d.slice(8)}</em></button>
+          {more > 0 && <span className="more" aria-hidden="true" style={{ gridColumn: i + 1, gridRow: LANES + 2 }}>+{more}</span>}</Fragment> })}
+      {bars.filter((b) => b.lane < LANES).map((b) => <span key={b.key} aria-hidden="true" title={b.text} className={'p' + (b.task ? ' task' : '') + (b.before ? ' before' : '') + (b.after ? ' after' : '')}
+        style={{ ...tint(b.event ? eventColor(a, b.event) : b.task ? peopleColor(a, a.rows.tasks.find((t) => t.id === b.task)!.member_ids) : 'stone'), gridColumn: `${b.from + 1} / span ${b.days}`, gridRow: b.lane + 2 }}
+        onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setDay(days[b.from + Math.min(b.days - 1, Math.max(0, Math.floor((e.clientX - r.left) / r.width * b.days)))]) }}>{look.cell ? cut(b.text, look.cell * b.days - 9, width) : ''}</span>)}
+    </div>
+  })}</div>
+}
+
 export function Calendar({ view, setView, day, setDay }: { view: CalView; setView: (v: CalView) => void; day: string; setDay: (d: string) => void }) {
   const a = useApp(), first = day.slice(0, 8) + '01', start = weekStart(first), weeks = Math.ceil(daysBetween(start, addMonths(first, 1)) / 7), ws = weekStart(day)
   const title = view === 'month' ? fmt(day, { month: 'long', year: 'numeric' }) : view === 'week' ? `${fmt(ws, { month: 'short', day: 'numeric' })} to ${fmt(addDays(ws, 6), { month: 'short', day: 'numeric' })}` : view === 'day' ? fmt(day, { weekday: 'long', month: 'short', day: 'numeric' }) : 'From ' + fmt(day, { month: 'short', day: 'numeric' })
@@ -55,11 +86,8 @@ export function Calendar({ view, setView, day, setDay }: { view: CalView; setVie
     <Top title="Calendar" />
     <div className="seg" style={{ maxWidth: 460 }}>{(['month', 'week', 'day', 'agenda'] as const).map((v) => <button key={v} aria-pressed={v === view} onClick={() => setView(v)}>{v[0].toUpperCase() + v.slice(1)}</button>)}</div>
     <div className="row sp" style={{ margin: '10px 0' }}><button className="ib" aria-label="Previous" onClick={() => move(-1)}><Icon name="left" /></button><div className="row"><h2>{title}</h2>{day !== a.today && <button className="btn" onClick={() => setDay(a.today)}>Today</button>}</div><button className="ib" aria-label="Next" onClick={() => move(1)}><Icon name="right" /></button></div>
-    {view === 'month' && <div className="calm"><div className="month">{'SMTWTFS'.split('').map((x, i) => <div key={i}>{x}</div>)}{Array.from({ length: weeks * 7 }, (_, i) => {
-      const d = addDays(start, i), h = holidaysOn(d, a.home.holidays), e = eventsOn(a.rows.events, d), t = a.rows.tasks.filter((t) => t.due === d && !t.done_at)
-      const bits = [...h.map((n) => ({ id: n, text: n, c: 'stone', task: false })), ...e.map((o) => ({ id: o.event.id, text: o.event.title, c: eventColor(a, o.event), task: false })), ...t.map((t) => ({ id: t.id, text: t.title, c: peopleColor(a, t.member_ids), task: true }))]
-      return <button key={d} className={(d.slice(0, 7) !== day.slice(0, 7) ? 'out ' : '') + (d === a.today ? 'now ' : '') + (d === day ? 'sel' : '')} aria-label={`${fmt(d, { month: 'long', day: 'numeric' })}, ${bits.length} ${bits.length === 1 ? 'item' : 'items'}`} onClick={() => setDay(d)}><em>{+d.slice(8)}</em>{bits.slice(0, 3).map((b) => <span key={b.id} className={'p' + (b.task ? ' task' : '')} style={tint(b.c)}>{b.text}</span>)}{bits.length > 3 && <span className="soft" style={{ fontSize: 13, lineHeight: 1, textAlign: 'center' }}>+{bits.length - 3}</span>}</button>
-    })}</div><div className="sec"><h2>{fmt(day, { weekday: 'long', month: 'long', day: 'numeric' })}</h2><div className="items"><DayList d={day} /></div></div></div>}
+    {view === 'month' && <div className="calm"><Month first={first} start={start} weeks={weeks} day={day} setDay={setDay} />
+      <div className="sec"><h2>{fmt(day, { weekday: 'long', month: 'long', day: 'numeric' })}</h2><div className="items"><DayList d={day} /></div></div></div>}
     {view === 'week' && <TimeGrid days={Array.from({ length: 7 }, (_, i) => addDays(ws, i))} pick={(d) => { setDay(d); setView('day') }} />}
     {view === 'day' && <TimeGrid days={[day]} pick={() => {}} />}
     {view === 'agenda' && (agenda.length ? agenda.map((d) => <div key={d} style={{ padding: '12px 0' }}><h3 style={{ marginBottom: 8 }}>{shortDate(d, a.today)}</h3><div className="items tl"><DayList d={d} /></div></div>) : <div className="card empty">Nothing planned in the next 30 days.</div>)}

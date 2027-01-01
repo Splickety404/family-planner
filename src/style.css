@@ -60,12 +60,15 @@ main{padding:0 16px 170px;max-width:1240px;margin:auto}
 /* calendar */
 .seg{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);background:var(--sand);border-radius:24px;padding:4px}
 .seg button{min-height:44px;border-radius:20px;text-align:center;font-weight:500;font-size:15px}.seg button[aria-pressed=true]{background:var(--card);font-weight:700;box-shadow:0 1px 4px #3a342d22}
-.month{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
-.month div{background:var(--sand);text-align:center;font-size:13px;font-weight:600;padding:6px 0;color:var(--soft)}
-.month button{background:var(--card);min-height:64px;padding:5px 4px;display:flex;flex-direction:column;gap:3px;align-items:stretch}
-.month button.out{background:var(--bg)}.month button.out em{color:var(--soft);font-weight:400}.month em{font:600 15px var(--head);width:26px;height:26px;display:grid;place-items:center;border-radius:50%;align-self:center}
-.month .now em{background:var(--sage);color:#fff}.month .sel{box-shadow:inset 0 0 0 2px var(--sage)}
-.month .p{height:7px;border-radius:4px;background:var(--dot);font-size:0;overflow:hidden}.month .p.task{background:none;border:1.5px solid var(--dot)}
+.month{--name:9px;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));background:var(--card);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+.month .wd{background:var(--sand);text-align:center;font-size:13px;font-weight:600;padding:6px 0;color:var(--soft)}
+.week{grid-column:1/-1;display:grid;grid-template-columns:subgrid;grid-template-rows:31px;grid-auto-rows:min-content;row-gap:2px;min-height:76px;padding-bottom:4px;border-top:1px solid var(--line);position:relative}
+.week button{grid-row:1/span 7;margin-bottom:-4px;padding:4px 2px 0;display:flex;flex-direction:column}.week button+button,.week .more+button{border-left:1px solid var(--line)}
+.week button.out{background:var(--bg)}.week button.out em{color:var(--soft);font-weight:400}.week em{font:600 15px var(--head);width:26px;height:26px;display:grid;place-items:center;border-radius:50%;align-self:center}
+.week .now em{background:var(--sage);color:#fff}.week .sel{box-shadow:inset 0 0 0 2px var(--sage)}
+.week .p{z-index:1;margin:0 1px 0 2px;height:14px;font:500 var(--name)/14px "Figtree Variable",system-ui,sans-serif;padding:0 2px 0 4px;border-radius:3px;background:var(--tint);box-shadow:inset 2px 0 var(--dot);white-space:nowrap;overflow:hidden;cursor:pointer}.week .p.task{background:var(--card);box-shadow:inset 0 0 0 1px var(--dot)}
+.week .p.before{margin-left:0;border-radius:0 3px 3px 0;box-shadow:none}.week .p.after{margin-right:0;border-radius:3px 0 0 3px}.week .p.before.after{border-radius:0}
+.week .more{z-index:1;pointer-events:none;font-size:10px;line-height:12px;text-align:center;color:var(--soft)}
 .grid{position:relative;display:grid;min-width:0;border-top:1px solid var(--line)}
 .grid.wk{min-width:680px}
 .col{position:relative;height:780px;border-left:1px solid var(--line);background:repeating-linear-gradient(var(--line) 0 1px,transparent 1px 60px)}
@@ -102,7 +105,7 @@ body{padding-left:216px}main{padding:0 32px 60px}
 .strip{display:none}.days{grid-template-columns:repeat(7,minmax(0,1fr));gap:0;background:var(--card);border:1px solid var(--line);border-radius:22px;margin-top:10px;min-height:330px}
 .day,.day:first-child{display:flex;flex-direction:column;border:0;border-left:1px solid var(--line);padding:14px 7px;gap:10px}.day:first-child{border-left:0}.day.today{background:var(--sage3)}.day:first-child{border-radius:22px 0 0 22px}
 .dh{padding-left:5px}.day .ev{display:block;padding:8px 9px}.day .ev>.ava,.day .ev>.duo{position:absolute;right:7px;top:8px}.day .ev svg{margin-bottom:3px}.day .tk{align-items:flex-start;padding-right:4px;gap:0}.day .ck{width:34px}.day .tk .ava{display:none}.day .tk .t{padding:10px 0}.day .none{display:none}
-.month button{min-height:104px;padding:6px}.month em{align-self:flex-start}.month .p{height:auto;font-size:13px;line-height:1.25;padding:2px 6px;background:var(--tint);white-space:nowrap;text-overflow:ellipsis}.month .p.task{background:var(--card);border-width:1px}
+.month{--name:13px}.week{min-height:112px;row-gap:3px;grid-template-rows:34px}.week button{padding:6px 6px 0}.week em{align-self:flex-start}.week .p{height:20px;line-height:20px;border-radius:4px}.week .more{font-size:12px;line-height:14px}
 .calm{display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:22px;align-items:start}.calm .sec{margin-top:0}
 .tl{max-width:780px}
 }
