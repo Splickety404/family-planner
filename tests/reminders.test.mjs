@@ -5,7 +5,7 @@ import crypto from 'node:crypto'
 import { createRequire } from 'node:module'
 const ece = createRequire(import.meta.url)('http_ece')
 import { encrypt, fromB64u, makeKeys, toB64u, vapid } from '../supabase/functions/_shared/push.ts'
-import { describeRemind, due, recipients } from '../supabase/functions/reminders/when.ts'
+import { describeRemind, due, recipients, remindAt, remindMinutes } from '../supabase/functions/reminders/when.ts'
 
 test('a notification can be read only by the phone it was meant for', async () => {
   const phone = crypto.createECDH('prime256v1'); phone.generateKeys()
@@ -71,4 +71,18 @@ test('the 8 am summary lists each person’s tasks, including a child’s for th
 test('reminder choices read naturally', () => {
   assert.deepEqual([describeRemind(null, false, null), describeRemind(30, false, null), describeRemind(60, false, null), describeRemind(1440, false, null), describeRemind(15, false, 15), describeRemind(-480, true, null)],
     ['No reminder', '30 minutes before', '1 hour before', '1 day before', 'When it’s time to leave (15 minutes before)', 'Morning of, at 8 am'])
+})
+
+test('a reminder can be set for any day and time of day', () => {
+  for (const start of [null, '09:00', '16:30']) for (const days of [0, 1, 2, 7, 14]) for (const time of ['00:00', '07:15', '18:00', '23:45']) {
+    if (!days && start && time > start) continue
+    assert.deepEqual(remindAt(remindMinutes(days, time, start), start), { days, time })
+  }
+  assert.equal(describeRemind(remindMinutes(0, '10:30', null), true, null), 'On the day, at 10:30 am')
+  assert.equal(describeRemind(remindMinutes(7, '19:00', null), true, null), 'One week before, at 7 pm')
+  assert.equal(describeRemind(remindMinutes(1, '20:00', '16:00'), false, null, '16:00'), 'Day before, at 8 pm')
+  // 7 pm Central, a week ahead. The sender used to look only three days ahead.
+  const trip = ev({ start_time: null, remind_minutes: remindMinutes(7, '19:00', null), starts_on: '2026-12-22', ends_on: '2026-12-22' })
+  assert.equal(run('2026-12-16T01:00:00Z', [trip])[0].body, 'Tuesday, December 22, all day')
+  assert.deepEqual(run('2026-12-16T01:05:00Z', [trip]), [])
 })

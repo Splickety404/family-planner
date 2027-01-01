@@ -14,9 +14,20 @@ export function recipients(ids: string[], people: Person[], wants: (p: Person) =
   return (named.length ? named : signed).filter(wants).map((p) => p.id)
 }
 
-export function describeRemind(m: number | null, allDay: boolean, travel: number | null): string {
+const mins = (t: string | null) => t ? +t.slice(0, 2) * 60 + +t.slice(3, 5) : 0
+/** A reminder as a day and a time of day, for an event starting at `start` (empty = all day). */
+export function remindAt(m: number, start: string | null): { days: number; time: string } {
+  const past = mins(start) - m, days = Math.max(0, -Math.floor(past / 1440)), t = past + days * 1440
+  return { days, time: `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}` }
+}
+export const remindMinutes = (days: number, time: string, start: string | null) => days * 1440 + mins(start) - mins(time)
+export const daysBefore = (n: number) => n === 0 ? 'On the day' : n === 1 ? 'Day before' : n === 2 ? 'Two days before' : n === 7 ? 'One week before' : n === 14 ? 'Two weeks before' : `${n} days before`
+
+export function describeRemind(m: number | null, allDay: boolean, travel: number | null, start: string | null = null): string {
   if (m == null) return 'No reminder'
-  if (allDay) return m === -480 ? 'Morning of, at 8 am' : m === 360 ? 'Day before, at 6 pm' : m === 1800 ? 'Two days before, at 6 pm' : `${m} minutes before`
+  if (allDay && m === -480) return 'Morning of, at 8 am'
+  // Anything besides the usual choices was picked as a time of day.
+  if (allDay || (start && m !== travel && m > 120 && m % 1440)) { const { days, time } = remindAt(m, allDay ? null : start); return `${daysBefore(days)}, at ${fmtTime(time)}` }
   if (travel && m === travel) return `When it’s time to leave (${travel} minutes before)`
   if (m === 0) return 'When it starts'
   if (m % 1440 === 0) return m === 1440 ? '1 day before' : `${m / 1440} days before`
@@ -28,14 +39,16 @@ const list = (names: string[], most = 3) => names.length <= most ? names.join(',
 
 export function due(now: Date, from: Date, tz: string, events: Ev[], todos: Todo[], people: Person[]): Message[] {
   const out: Message[] = [], today = localDate(now, tz)
-  for (let d = addDays(localDate(from, tz), -2); d <= addDays(today, 3); d = addDays(d, 1)) {
+  // Far enough ahead for the earliest reminder anyone chose.
+  const ahead = Math.ceil(Math.max(0, ...events.map((e) => e.remind_minutes ?? 0)) / 1440) + 1
+  for (let d = addDays(localDate(from, tz), -2); d <= addDays(today, ahead); d = addDays(d, 1)) {
     for (const e of events) {
       if (e.remind_minutes == null || occurrence(e, d) !== d) continue
       const starts = zonedToUtc(d, e.start_time ?? '00:00', tz), at = new Date(+starts - e.remind_minutes * 60000)
       if (at <= from || at > now) continue
       const to = recipients(e.member_ids, people, (p) => p.event_reminders)
       if (!to.length) continue
-      const day = d === today ? 'Today' : d === addDays(today, 1) ? 'Tomorrow' : new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' })
+      const day = d === today ? 'Today' : d === addDays(today, 1) ? 'Tomorrow' : new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC', ...(d > addDays(today, 6) && { month: 'long', day: 'numeric' }) })
       const leave = !!e.start_time && !!e.travel_minutes && e.remind_minutes === e.travel_minutes
       const body = (leave ? `Time to leave. Starts at ${fmtTime(e.start_time!)}` : e.start_time ? `${day} at ${fmtTime(e.start_time)}` : `${day}, all day`) + (e.location ? `, ${e.location}` : '')
       out.push({ key: `event:${e.id}:${d}:${e.remind_minutes}`, to, title: e.title, body, url: './#calendar' })
