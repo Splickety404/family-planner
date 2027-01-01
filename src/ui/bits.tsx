@@ -3,6 +3,7 @@ import { completeTask, reopenTask } from '../lib/changes.ts'
 import { describeRepeat, fmtTime, nthOf, nthText, shortDate, weekday, type Occurrence } from '../lib/dates.ts'
 import type { Repeat, Task, Unit } from '../lib/types.ts'
 import { COLORS, eventColor, eventIcon, peopleColor, tint, useApp, type AppState } from './app.ts'
+import { carries } from './carry.ts'
 import { Icon, SYMBOLS } from './Icon.tsx'
 
 export function Avatars({ ids }: { ids: string[] }) {
@@ -19,7 +20,7 @@ export const timeText = (o: Occurrence, day: string) => {
 export function EventRow({ o, day }: { o: Occurrence; day: string }) {
   const a = useApp(), e = o.event
   return (
-    <button className="ev k" style={tint(eventColor(a, e))} onClick={() => a.open({ kind: 'event', id: e.id, date: o.date })}>
+    <button className="ev k" {...carries(e, o.date)} style={tint(eventColor(a, e))} onClick={() => a.open({ kind: 'event', id: e.id, date: o.date })}>
       <Icon name={eventIcon(a, e)} />
       <div className="grow"><b>{e.title}</b><span>{timeText(o, day)}{e.location && `, ${e.location}`}</span></div>
       {a.people.some((p) => e.member_ids.includes(p.id)) && <Avatars ids={e.member_ids} />}

@@ -1,5 +1,6 @@
 // Every edit in the app is worked out here as a list of small changes. No screens, no network.
-import { addDays, daysBetween, lands, nextLanding } from './dates.ts'
+import { clockTime, remindAt, remindMinutes } from '../../supabase/functions/reminders/when.ts'
+import { addDays, daysBetween, lands, minusMinutes, nextLanding, nthOf, weekday } from './dates.ts'
 import type { CalEvent, Op, Rows, Step, Task } from './types.ts'
 
 export const newId = () => crypto.randomUUID()
@@ -95,6 +96,30 @@ export function changeEvent(rows: Rows, e: CalEvent, date: string, edited: Parti
     return [put('events', single), set('events', e.id, { skipped: [...e.skipped, date] }), ...linked(rows, e, (d) => d === date, id)]
   }
   return [put('events', { ...e, ...edited, id, skipped: e.skipped.filter((d) => d > date) }), set('events', e.id, { repeat_until: addDays(date, -1) }), ...linked(rows, e, (d) => !!d && d >= date, id)]
+}
+
+/**
+ * An occurrence dragged to another day or time, as if its form had been filled in. `justOne` means the other
+ * occurrences can't follow: Monday to Friday has no single day to move.
+ */
+export function dragged(e: CalEvent, date: string, shift: number, time?: string): { edited: Partial<CalEvent> & { starts_on: string; ends_on: string }; justOne: boolean } {
+  const starts_on = addDays(date, shift), edited: Partial<CalEvent> & { starts_on: string; ends_on: string } = { starts_on, ends_on: addDays(starts_on, daysBetween(e.starts_on, e.ends_on)) }
+  if (time && e.start_time && time !== e.start_time) {
+    const mins = (t: string) => +t.slice(0, 2) * 60 + +t.slice(3, 5), text = (n: number) => minusMinutes('00:00', -n)
+    const long = e.end_time && e.starts_on === e.ends_on ? mins(e.end_time) - mins(e.start_time) : 0
+    // It keeps its length, so it can't start too late to end the same day.
+    const start = Math.min(mins(time), Math.floor((1439 - long) / 15) * 15)
+    edited.start_time = text(start)
+    if (e.end_time && e.starts_on === e.ends_on) edited.end_time = text(start + long)
+    if (e.remind_minutes != null && clockTime(e.remind_minutes, false, e.travel_minutes)) {
+      const at = remindAt(e.remind_minutes, e.start_time), m = remindMinutes(at.days, at.time, edited.start_time)
+      if (m >= 0) edited.remind_minutes = m
+    }
+  }
+  const day = weekday(starts_on)
+  if (shift && e.repeat_nth) { const n = nthOf(starts_on); edited.repeat_days = [day]; edited.repeat_nth = n.nth > 4 || (e.repeat_nth < 0 && n.last) ? -1 : n.nth }
+  else if (shift && e.repeat_unit === 'week' && e.repeat_days.length === 1) edited.repeat_days = [day]
+  return { edited, justOne: !!shift && e.repeat_unit === 'week' && e.repeat_days.length > 1 }
 }
 
 export function deleteEvent(rows: Rows, e: CalEvent, date: string, scope: Scope): Op[] {

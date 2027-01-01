@@ -24,5 +24,5 @@ test('repeating trips stay separate bars', () => {
 test('names are cut with a dash, never longer than the room', () => {
   const w = (s) => [...s].length
   assert.equal(cut('Dentist', 7, w), 'Dentist'); assert.equal(cut('Dentist appointment', 9, w), 'Dentist-'); assert.equal(cut('Dentist appointment', 10, w), 'Dentist a-')
-  assert.equal(cut('🎂🎂🎂', 2, w), '🎂-'); assert.equal(cut('Dentist', 0, w), '')
+  assert.equal(cut('School drop-off', 13, w), 'School drop-'); assert.equal(cut('🎂🎂🎂', 2, w), '🎂-'); assert.equal(cut('Dentist', 0, w), '')
 })

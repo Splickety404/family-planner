@@ -27,9 +27,10 @@ export function weekBars(events: CalEvent[], start: string, holidays: Extra[], t
 
 /** As much of a name as fits, ending in "-" when some is left out. */
 export function cut(name: string, room: number, width: (s: string) => number): string {
+  const tidy = (n: number) => letters.slice(0, n).join('').replace(/[\s,.:-]+$/, '')
   if (width(name) <= room) return name
   const letters = [...name]
   let low = 0, high = letters.length
-  while (low < high) { const mid = Math.ceil((low + high) / 2); if (width(letters.slice(0, mid).join('').trimEnd() + '-') <= room) low = mid; else high = mid - 1 }
-  return letters.slice(0, low).join('').trimEnd() + (low ? '-' : '')
+  while (low < high) { const mid = Math.ceil((low + high) / 2); if (width(tidy(mid) + '-') <= room) low = mid; else high = mid - 1 }
+  return low ? tidy(low) + '-' : ''
 }

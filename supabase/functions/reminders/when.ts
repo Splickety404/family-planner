@@ -23,11 +23,14 @@ export function remindAt(m: number, start: string | null): { days: number; time:
 export const remindMinutes = (days: number, time: string, start: string | null) => days * 1440 + mins(start) - mins(time)
 export const daysBefore = (n: number) => n === 0 ? 'On the day' : n === 1 ? 'Day before' : n === 2 ? 'Two days before' : n === 7 ? 'One week before' : n === 14 ? 'Two weeks before' : `${n} days before`
 
+/** Picked as a time of day, such as "day before, at 8 pm", instead of a length of time ahead. */
+export const clockTime = (m: number, allDay: boolean, travel: number | null) => allDay || (m !== travel && m > 120 && m % 1440 !== 0)
+
 export function describeRemind(m: number | null, allDay: boolean, travel: number | null, start: string | null = null): string {
   if (m == null) return 'No reminder'
   if (allDay && m === -480) return 'Morning of, at 8 am'
   // Anything besides the usual choices was picked as a time of day.
-  if (allDay || (start && m !== travel && m > 120 && m % 1440)) { const { days, time } = remindAt(m, allDay ? null : start); return `${daysBefore(days)}, at ${fmtTime(time)}` }
+  if (allDay || (start && clockTime(m, allDay, travel))) { const { days, time } = remindAt(m, allDay ? null : start); return `${daysBefore(days)}, at ${fmtTime(time)}` }
   if (travel && m === travel) return `When it’s time to leave (${travel} minutes before)`
   if (m === 0) return 'When it starts'
   if (m % 1440 === 0) return m === 1440 ? '1 day before' : `${m / 1440} days before`

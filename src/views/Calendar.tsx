@@ -1,8 +1,10 @@
 import { Fragment, useLayoutEffect, useRef, useState } from 'react'
 import { addDays, addMonths, daysBetween, eventsOn, fmt, fmtTime, shortDate, weekStart, type Occurrence } from '../lib/dates.ts'
 import { holidaysOn } from '../lib/holidays.ts'
+import { changeEvent, dragged } from '../lib/changes.ts'
 import { cut, weekBars } from '../lib/month.ts'
 import { eventColor, peopleColor, tint, useApp } from '../ui/app.ts'
+import { carries, useCarry } from '../ui/carry.ts'
 import { EventRow, Holiday, TaskRow, Top } from '../ui/bits.tsx'
 import { Icon } from '../ui/Icon.tsx'
 
@@ -24,10 +26,10 @@ function TimeGrid({ days, pick }: { days: string[]; pick: (d: string) => void })
   return (
     <div className="card scroll" style={{ padding: 0 }}>
       <div className={'grid' + (wk ? ' wk' : '')} style={{ ...cols, border: 0 }}>
-        {wk && <><div />{days.map((d) => <button key={d} onClick={() => pick(d)} style={{ textAlign: 'center', padding: '8px 0', minHeight: 44, ...(d === a.today && { color: 'var(--sage)', fontWeight: 700 }) }}>{fmt(d, { weekday: 'short' })} {+d.slice(8)}</button>)}</>}
+        {wk && <><div />{days.map((d) => <button key={d} data-day={d} onClick={() => pick(d)} style={{ textAlign: 'center', padding: '8px 0', minHeight: 44, ...(d === a.today && { color: 'var(--sage)', fontWeight: 700 }) }}>{fmt(d, { weekday: 'short' })} {+d.slice(8)}</button>)}</>}
         <div className="sm soft" style={{ padding: '8px 4px' }}>All day</div>
-        {days.map((d, i) => <div className="ad" key={d}>{holidaysOn(d, a.home.holidays).map((n) => <span key={n} className="hol" style={{ minHeight: 24, fontSize: 13 }}>{n}</span>)}
-          {all[i].filter((o) => !timed(o)).map((o) => <button key={o.event.id} className="k" style={tint(eventColor(a, o.event))} onClick={() => a.open({ kind: 'event', id: o.event.id, date: o.date })}>{o.event.title}</button>)}
+        {days.map((d, i) => <div className="ad" key={d} data-day={d}>{holidaysOn(d, a.home.holidays).map((n) => <span key={n} className="hol" style={{ minHeight: 24, fontSize: 13 }}>{n}</span>)}
+          {all[i].filter((o) => !timed(o)).map((o) => <button key={o.event.id} className="k" {...carries(o.event, o.date)} style={tint(eventColor(a, o.event))} onClick={() => a.open({ kind: 'event', id: o.event.id, date: o.date })}>{o.event.title}</button>)}
           {a.rows.tasks.filter((t) => t.due === d).map((t) => <button key={t.id} className="task" style={tint(peopleColor(a, t.member_ids))} onClick={() => a.open({ kind: 'task', id: t.id })}>{t.done_at ? 'Done: ' : 'To do: '}{t.title}</button>)}</div>)}
       </div>
       <div className={'grid' + (wk ? ' wk' : '')} style={cols}>
@@ -37,9 +39,9 @@ function TimeGrid({ days, pick }: { days: string[]; pick: (d: string) => void })
           // Events that overlap, directly or through each other, share the width.
           const groups: Occurrence[][] = []; let until = -1
           for (const o of list) { const s = num(o.event.start_time!); if (s >= until) { groups.push([]); lanes.length = 0 } groups.at(-1)!.push(o); let l = lanes.findIndex((x) => x <= s); if (l < 0) l = lanes.length; lanes[l] = end(o); lane.set(o, l); until = Math.max(until, end(o)) }
-          return <div className="col" key={d} style={{ height: (to - from) * HOUR }}>{groups.flatMap((g) => { const n = Math.max(...g.map((o) => lane.get(o)! + 1)); return g.map((o) => {
+          return <div className="col" key={d} data-day={d} data-from={from} style={{ height: (to - from) * HOUR }}>{groups.flatMap((g) => { const n = Math.max(...g.map((o) => lane.get(o)! + 1)); return g.map((o) => {
             const top = (num(o.event.start_time!) - from) * HOUR
-            return <button key={o.event.id} className="ev k" onClick={() => a.open({ kind: 'event', id: o.event.id, date: o.date })} style={{ ...tint(eventColor(a, o.event)), top, height: (end(o) - from) * HOUR - top, left: `${lane.get(o)! / n * 100}%`, width: `${100 / n}%` }}><b>{o.event.title}</b><span>{fmtTime(o.event.start_time!)}</span></button>
+            return <button key={o.event.id} className="ev k" {...carries(o.event, o.date)} onClick={() => a.open({ kind: 'event', id: o.event.id, date: o.date })} style={{ ...tint(eventColor(a, o.event)), top, height: (end(o) - from) * HOUR - top, left: `${lane.get(o)! / n * 100}%`, width: `${100 / n}%` }}><b>{o.event.title}</b><span>{fmtTime(o.event.start_time!)}</span></button>
           }) })}</div>
         })}
       </div>
@@ -67,9 +69,9 @@ function Month({ first, start, weeks, day, setDay }: { first: string; start: str
     const on = (i: number) => bars.filter((b) => b.from <= i && i < b.from + b.days)
     return <div className="week" key={sunday}>
       {days.map((d, i) => { const n = on(i).length, more = on(i).filter((b) => b.lane >= LANES).length
-        return <Fragment key={d}><button className={(d.slice(0, 7) !== first.slice(0, 7) ? 'out ' : '') + (d === a.today ? 'now ' : '') + (d === day ? 'sel' : '')} style={{ gridColumn: i + 1 }} aria-label={`${fmt(d, { month: 'long', day: 'numeric' })}, ${n} ${n === 1 ? 'item' : 'items'}`} onClick={() => setDay(d)}><em>{+d.slice(8)}</em></button>
+        return <Fragment key={d}><button className={(d.slice(0, 7) !== first.slice(0, 7) ? 'out ' : '') + (d === a.today ? 'now ' : '') + (d === day ? 'sel' : '')} style={{ gridColumn: i + 1 }} data-day={d} aria-label={`${fmt(d, { month: 'long', day: 'numeric' })}, ${n} ${n === 1 ? 'item' : 'items'}`} onClick={() => setDay(d)}><em>{+d.slice(8)}</em></button>
           {more > 0 && <span className="more" aria-hidden="true" style={{ gridColumn: i + 1, gridRow: LANES + 2 }}>+{more}</span>}</Fragment> })}
-      {bars.filter((b) => b.lane < LANES).map((b) => <span key={b.key} aria-hidden="true" title={b.text} className={'p' + (b.task ? ' task' : '') + (b.before ? ' before' : '') + (b.after ? ' after' : '')}
+      {bars.filter((b) => b.lane < LANES).map((b) => <span key={b.key} aria-hidden="true" {...(b.event && carries(b.event, b.date!))} title={b.text} className={'p' + (b.task ? ' task' : '') + (b.before ? ' before' : '') + (b.after ? ' after' : '')}
         style={{ ...tint(b.event ? eventColor(a, b.event) : b.task ? peopleColor(a, a.rows.tasks.find((t) => t.id === b.task)!.member_ids) : 'stone'), gridColumn: `${b.from + 1} / span ${b.days}`, gridRow: b.lane + 2 }}
         onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setDay(days[b.from + Math.min(b.days - 1, Math.max(0, Math.floor((e.clientX - r.left) / r.width * b.days)))]) }}>{look.cell ? cut(b.text, look.cell * b.days - 9, width) : ''}</span>)}
     </div>
@@ -82,15 +84,25 @@ export function Calendar({ view, setView, day, setDay }: { view: CalView; setVie
   const move = (n: number) => setDay(view === 'month' ? addMonths(day, n) : addDays(day, view === 'day' ? n : 7 * n))
   const busy = (d: string) => holidaysOn(d, a.home.holidays).length + eventsOn(a.rows.events, d).length + a.rows.tasks.filter((t) => t.due === d).length > 0
   const agenda = view === 'agenda' ? Array.from({ length: 30 }, (_, i) => addDays(day, i)).filter(busy) : []
+  const { box, onPointerDown } = useCarry(HOUR, (id, date, shift, time) => {
+    const e = a.rows.events.find((x) => x.id === id)
+    if (!e) return
+    const { edited, justOne } = dragged(e, date, shift, time), to = `${fmt(edited.starts_on, { weekday: 'long', month: 'long', day: 'numeric' })}${edited.start_time ? ` at ${fmtTime(edited.start_time)}` : ''}`
+    if (!e.repeat_unit) a.run(changeEvent(a.rows, e, date, edited, 'all'), `Moved to ${to}`)
+    else if (justOne) a.run(changeEvent(a.rows, e, date, edited, 'one'), `Moved only this one to ${to}`)
+    else a.open({ kind: 'scope', event: e, date, edited })
+  })
   return <>
     <Top title="Calendar" />
     <div className="seg" style={{ maxWidth: 460 }}>{(['month', 'week', 'day', 'agenda'] as const).map((v) => <button key={v} aria-pressed={v === view} onClick={() => setView(v)}>{v[0].toUpperCase() + v.slice(1)}</button>)}</div>
     <div className="row sp" style={{ margin: '10px 0' }}><button className="ib" aria-label="Previous" onClick={() => move(-1)}><Icon name="left" /></button><div className="row"><h2>{title}</h2>{day !== a.today && <button className="btn" onClick={() => setDay(a.today)}>Today</button>}</div><button className="ib" aria-label="Next" onClick={() => move(1)}><Icon name="right" /></button></div>
+    <div ref={box} onPointerDown={onPointerDown}>
     {view === 'month' && <div className="calm"><Month first={first} start={start} weeks={weeks} day={day} setDay={setDay} />
-      <div className="sec"><h2>{fmt(day, { weekday: 'long', month: 'long', day: 'numeric' })}</h2><div className="items"><DayList d={day} /></div></div></div>}
+      <div className="sec"><h2>{fmt(day, { weekday: 'long', month: 'long', day: 'numeric' })}</h2><div className="items" data-day={day}><DayList d={day} /></div></div></div>}
     {view === 'week' && <TimeGrid days={Array.from({ length: 7 }, (_, i) => addDays(ws, i))} pick={(d) => { setDay(d); setView('day') }} />}
     {view === 'day' && <TimeGrid days={[day]} pick={() => {}} />}
-    {view === 'agenda' && (agenda.length ? agenda.map((d) => <div key={d} style={{ padding: '12px 0' }}><h3 style={{ marginBottom: 8 }}>{shortDate(d, a.today)}</h3><div className="items tl"><DayList d={d} /></div></div>) : <div className="card empty">Nothing planned in the next 30 days.</div>)}
+    {view === 'agenda' && (agenda.length ? agenda.map((d) => <div key={d} data-day={d} style={{ padding: '12px 0' }}><h3 style={{ marginBottom: 8 }}>{shortDate(d, a.today)}</h3><div className="items tl"><DayList d={d} /></div></div>) : <div className="card empty">Nothing planned in the next 30 days.</div>)}
+    </div>
     <div className="row wrap sm soft" style={{ marginTop: 14, gap: '6px 16px' }}>{[...a.people.map((p) => [p.display_name, p.color]), ...(a.people.length > 1 ? [['More than one', a.home.both_color]] : [])].map(([n, c]) => <span key={n} className="row" style={{ gap: 6 }}><span className="ava k" style={{ ...tint(c), width: 16, height: 16 }} />{n}</span>)}<span>Outlined items are tasks</span></div>
     <button className="btn" style={{ marginTop: 12 }} onClick={() => a.open({ kind: 'look' })}><Icon name="palette" /> Colors and symbols</button>
   </>
