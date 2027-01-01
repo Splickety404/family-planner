@@ -95,8 +95,8 @@ export function SymbolField({ value, set, auto }: { value: string | null; set: (
   )
 }
 
-/** Times in 5-minute steps. A time saved some other way still shows as it is. */
-const TIMES = Array.from({ length: 288 }, (_, i) => `${String(Math.floor(i / 12)).padStart(2, '0')}:${String((i % 12) * 5).padStart(2, '0')}`)
+/** Times in 15-minute steps. A time saved some other way still shows as it is. */
+const TIMES = Array.from({ length: 96 }, (_, i) => `${String(Math.floor(i / 4)).padStart(2, '0')}:${String((i % 4) * 15).padStart(2, '0')}`)
 export function TimeField({ label, value, set, none }: { label: string; value: string | null; set: (v: string | null) => void; none?: string }) {
   const list = value && !TIMES.includes(value) ? [...TIMES, value].sort() : TIMES
   return <label>{label}<select value={value ?? ''} onChange={(e) => set(e.target.value || null)}>{none && <option value="">{none}</option>}{list.map((t) => <option key={t} value={t}>{fmtTime(t)}</option>)}</select></label>
