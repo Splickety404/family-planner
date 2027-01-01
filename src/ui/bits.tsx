@@ -22,7 +22,7 @@ export function EventRow({ o, day }: { o: Occurrence; day: string }) {
     <button className="ev k" style={tint(eventColor(a, e))} onClick={() => a.open({ kind: 'event', id: e.id, date: o.date })}>
       <Icon name={eventIcon(a, e)} />
       <div className="grow"><b>{e.title}</b><span>{timeText(o, day)}{e.location && `, ${e.location}`}</span></div>
-      <Avatars ids={e.member_ids} />
+      {a.people.some((p) => e.member_ids.includes(p.id)) && <Avatars ids={e.member_ids} />}
     </button>
   )
 }
