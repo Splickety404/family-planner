@@ -1,8 +1,9 @@
 // Sends reminders to phones. The schedule calls it every 5 minutes; people call it to get set up or send a test.
 import postgres from 'npm:postgres@3.4.7'
 import { cors, reply, signedIn } from '../_shared/google.ts'
+import { localDate } from '../_shared/dates.ts'
 import { makeKeys, push, type Device, type Keys } from '../_shared/push.ts'
-import { due, type Ev, type Message, type Person, type Todo } from './when.ts'
+import { due, news, type Ev, type News, type Message, type Person, type Todo } from './when.ts'
 
 declare const Deno: { env: { get(k: string): string | undefined }; serve(h: (r: Request) => Promise<Response>): void }
 
@@ -35,9 +36,18 @@ async function run() {
   const now = new Date(), from = new Date(+now - 15 * 60000), k = await keys()
   let sent = 0
   for (const h of await sql`select id, time_zone from public.households where time_zone is not null`) {
-    const people = await sql`select m.id, m.user_id, m.display_name, coalesce(p.event_reminders, true) event_reminders, coalesce(p.morning_summary, true) morning_summary
+    const people = await sql`select m.id, m.user_id, m.display_name, coalesce(p.event_reminders, true) event_reminders, coalesce(p.morning_summary, true) morning_summary, coalesce(p.event_news, true) event_news
       from public.members m left join public.member_prefs p on p.id = m.id where m.household_id = ${h.id}` as unknown as Person[]
     if (!people.some((p) => p.user_id)) continue
+    // Taken off the list as it's read, so nothing is announced twice. Events deleted since are left out.
+    const fresh = await sql`with taken as (delete from private.event_news where household_id = ${h.id} returning *)
+      select t.id::text, t.event_id, t.by_id, t.added, e.title, to_char(e.starts_on, 'YYYY-MM-DD') starts_on, to_char(e.start_time, 'HH24:MI') start_time
+      from taken t join public.events e on e.id = t.event_id where t.at > now() - interval '1 day' order by t.id` as unknown as News[]
+    if (fresh.length) {
+      const readers = await sql`select m.id from public.members m left join public.member_access a on a.member_id = m.id and a.section = 'calendar'
+        where m.household_id = ${h.id} and (m.role = 'owner' or a.level >= 'view')`
+      for (const m of news(fresh, readers.map((r) => r.id as string), people, localDate(now, h.time_zone))) sent += await deliver(k, m.to, m)
+    }
     const events = await sql`select id, title, member_ids, remind_minutes, location, travel_minutes, repeat_unit, repeat_every, repeat_days, repeat_nth,
       to_char(starts_on, 'YYYY-MM-DD') starts_on, to_char(ends_on, 'YYYY-MM-DD') ends_on, to_char(start_time, 'HH24:MI') start_time, to_char(repeat_until, 'YYYY-MM-DD') repeat_until,
       array(select to_char(x, 'YYYY-MM-DD') from unnest(skipped) x) skipped from public.events where household_id = ${h.id} and remind_minutes is not null` as unknown as Ev[]

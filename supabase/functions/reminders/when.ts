@@ -1,10 +1,12 @@
 // Decides which reminders are due. No network or database here.
-import { addDays, fmtTime, localDate, occurrence, zonedToUtc, type EventLike } from '../_shared/dates.ts'
+import { addDays, fmtTime, localDate, occurrence, shortDate, zonedToUtc, type EventLike } from '../_shared/dates.ts'
 
-export type Person = { id: string; user_id: string | null; display_name: string; event_reminders: boolean; morning_summary: boolean }
+export type Person = { id: string; user_id: string | null; display_name: string; event_reminders: boolean; morning_summary: boolean; event_news?: boolean }
 export type Ev = EventLike & { id: string; member_ids: string[]; remind_minutes: number | null; location: string; travel_minutes: number | null }
 export type Todo = { id: string; title: string; due: string | null; done_at: string | null; member_ids: string[] }
 export type Message = { key: string; to: string[]; title: string; body: string; url: string }
+
+export type News = { id: string; event_id: string; by_id: string; added: boolean; title: string; starts_on: string; start_time: string | null }
 
 export const MORNING = '08:00'
 
@@ -39,6 +41,22 @@ export function describeRemind(m: number | null, allDay: boolean, travel: number
 }
 
 const list = (names: string[], most = 3) => names.length <= most ? names.join(', ') : `${names.slice(0, most).join(', ')} and ${names.length - most} more`
+
+/** Tells everyone else who can see the calendar what a person added or changed. Many at once become one message. */
+export function news(rows: News[], readers: string[], people: Person[], today: string): Message[] {
+  const out: Message[] = []
+  for (const by of new Set(rows.map((r) => r.by_id))) {
+    const who = people.find((p) => p.id === by)?.display_name ?? 'Someone', to = people.filter((p) => p.user_id && p.id !== by && p.event_news && readers.includes(p.id)).map((p) => p.id)
+    if (!to.length) continue
+    // Adding an event and then fixing it is one piece of news.
+    const events = new Map<string, News>()
+    for (const r of rows.filter((r) => r.by_id === by)) events.set(r.event_id, { ...r, added: r.added || !!events.get(r.event_id)?.added })
+    const all = [...events.values()], key = `news:${rows.at(-1)!.id}:${by}`
+    if (all.length > 3) { const added = all.filter((e) => e.added).length; out.push({ key, to, title: `${who} ${added === all.length ? 'added' : added ? 'added or changed' : 'changed'} ${all.length} events`, body: list(all.map((e) => e.title)), url: './#calendar' }); continue }
+    for (const e of all) out.push({ key: `${key}:${e.event_id}`, to, title: `${who} ${e.added ? 'added' : 'changed'}: ${e.title}`, body: shortDate(e.starts_on, today) + (e.start_time ? ` at ${fmtTime(e.start_time)}` : ', all day'), url: './#calendar' })
+  }
+  return out
+}
 
 export function due(now: Date, from: Date, tz: string, events: Ev[], todos: Todo[], people: Person[]): Message[] {
   const out: Message[] = [], today = localDate(now, tz)

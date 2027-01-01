@@ -5,7 +5,7 @@ import crypto from 'node:crypto'
 import { createRequire } from 'node:module'
 const ece = createRequire(import.meta.url)('http_ece')
 import { encrypt, fromB64u, makeKeys, toB64u, vapid } from '../supabase/functions/_shared/push.ts'
-import { describeRemind, due, recipients, remindAt, remindMinutes } from '../supabase/functions/reminders/when.ts'
+import { describeRemind, due, news, recipients, remindAt, remindMinutes } from '../supabase/functions/reminders/when.ts'
 
 test('a notification can be read only by the phone it was meant for', async () => {
   const phone = crypto.createECDH('prime256v1'); phone.generateKeys()
@@ -85,4 +85,15 @@ test('a reminder can be set for any day and time of day', () => {
   const trip = ev({ start_time: null, remind_minutes: remindMinutes(7, '19:00', null), starts_on: '2026-12-22', ends_on: '2026-12-22' })
   assert.equal(run('2026-12-16T01:00:00Z', [trip])[0].body, 'Tuesday, December 22, all day')
   assert.deepEqual(run('2026-12-16T01:05:00Z', [trip]), [])
+})
+
+test('the others hear about new and changed events, and the person who did it does not', () => {
+  const who = people.map((p) => ({ ...p, event_news: true })), n = (id, event_id, added, x = {}) => ({ id, event_id, by_id: 'a', added, title: 'Event ' + event_id, starts_on: '2026-12-18', start_time: '14:00', ...x })
+  const tell = (rows, readers = ['a', 'b', 'k'], w = who) => news(rows, readers, w, '2026-12-15')
+  assert.deepEqual(tell([n('1', 'x', true), n('2', 'x', false)]), [{ key: 'news:2:a:x', to: ['b'], title: 'Alex added: Event x', body: 'Fri, Dec 18 at 2 pm', url: './#calendar' }])
+  assert.equal(tell([n('1', 'x', false, { start_time: null })])[0].title + tell([n('1', 'x', false, { start_time: null })])[0].body, 'Alex changed: Event xFri, Dec 18, all day')
+  const many = tell(['p', 'q', 'r', 's'].map((e, i) => n(String(i), e, true)))
+  assert.deepEqual([many.length, many[0].title, many[0].body], [1, 'Alex added 4 events', 'Event p, Event q, Event r and 1 more'])
+  assert.deepEqual(tell([n('1', 'x', true)], ['a']), []) // can't see the calendar
+  assert.deepEqual(tell([n('1', 'x', true)], ['a', 'b'], who.map((p) => ({ ...p, event_news: false }))), [])
 })

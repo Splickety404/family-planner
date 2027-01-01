@@ -37,7 +37,7 @@ export type Widget = [name: string, size: 1 | 2, extra?: string | Partial<import
 export type AppRequest = { id: string; household_id: string; asked_by: string | null; text: string; status: 'new' | 'question' | 'ready' | 'live' | 'declined'; reply: string; answer: string; asked_at: string }
 /** Only the writer and the reader can see it. */
 export type Letter = { id: string; household_id: string; from_id: string; to_id: string; text: string; paper: string; written_at: string; opened_at: string | null }
-export type Prefs = { id: string; widgets: Widget[]; event_reminders?: boolean; morning_summary?: boolean }
+export type Prefs = { id: string; widgets: Widget[]; event_reminders?: boolean; morning_summary?: boolean; event_news?: boolean }
 
 export type Tables = {
   households: Household; members: Member; member_prefs: Prefs; event_types: EventType
