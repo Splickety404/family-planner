@@ -33,7 +33,7 @@ export function tabs(d: Data, made: string): Tab[] {
     { title: 'Events', rows: [['Title', 'Starts', 'Ends', 'Start time', 'End time', 'Who', 'Type', 'Repeats', 'Skipped dates', 'Place', 'Travel minutes', 'Guests', 'Notes', 'Color', 'Symbol', 'ID'],
       ...by(d.events, 'starts_on', 'start_time', 'title').map((e) => [s(e.title), s(e.starts_on), s(e.ends_on), s(e.start_time), s(e.end_time), who(e.member_ids), type.get(e.type_id) ?? '', repeats(e), list(e.skipped).join(', '), s(e.location), s(e.travel_minutes), s(e.guests), s(e.notes), s(e.color), s(e.icon), s(e.id)])] },
     { title: 'Tasks', rows: [['Task', 'List', 'Due', 'Who', 'Priority', 'Repeats', 'Counts from', 'Done on', 'Done by', 'For event', 'Notes', 'ID'],
-      ...by(d.tasks, 'done_at', 'due', 'title').map((t) => [s(t.title), listName.get(t.list_id) ?? '', s(t.due), who(t.member_ids), s(t.priority), repeats(t), t.repeat_unit ? (t.repeat_from === 'done' ? 'Finishing' : 'Due date') : '',
+      ...by(d.tasks, 'done_at', 'due', 'title').map((t) => [s(t.title), listName.get(t.list_id) ?? '', s(t.due) + (t.due_time ? ' ' + s(t.due_time).slice(0, 5) : ''), who(t.member_ids), s(t.priority), repeats(t), t.repeat_unit ? (t.repeat_from === 'done' ? 'Finishing' : 'Due date') : '',
         s(t.done_at).slice(0, 10), person.get(t.done_by) ?? '', event.get(t.event_id) ?? '', s(t.notes), s(t.id)])] },
     { title: 'Steps', rows: [['Task', 'Step', 'Done', 'Order'], ...by(d.task_steps, 'task_id', 'position').map((x) => [task.get(x.task_id) ?? '', s(x.title), x.done ? 'Yes' : 'No', Number(x.position) + 1])] },
     { title: 'Lists', rows: [['List', 'Open tasks'], ...by(d.task_lists, 'position').map((l) => [s(l.name), d.tasks.filter((t) => t.list_id === l.id && !t.done_at).length])] },

@@ -3,7 +3,7 @@ import { addDays, fmtTime, localDate, occurrence, shortDate, zonedToUtc, type Ev
 
 export type Person = { id: string; user_id: string | null; display_name: string; event_reminders: boolean; morning_summary: boolean; event_news?: boolean }
 export type Ev = EventLike & { id: string; member_ids: string[]; remind_minutes: number | null; location: string; travel_minutes: number | null }
-export type Todo = { id: string; title: string; due: string | null; done_at: string | null; member_ids: string[] }
+export type Todo = { id: string; title: string; due: string | null; done_at: string | null; member_ids: string[]; due_time?: string | null; remind_minutes?: number | null }
 export type Message = { key: string; to: string[]; title: string; body: string; url: string }
 
 export type News = { id: string; event_id: string; by_id: string; added: boolean; title: string; starts_on: string; start_time: string | null }
@@ -74,6 +74,13 @@ export function due(now: Date, from: Date, tz: string, events: Ev[], todos: Todo
       const body = (leave ? `Time to leave. Starts at ${fmtTime(e.start_time!)}` : e.start_time ? `${day} at ${fmtTime(e.start_time)}` : `${day}, all day`) + (e.location ? `, ${e.location}` : '')
       out.push({ key: `event:${e.id}:${d}:${e.remind_minutes}`, to, title: e.title, body, url: './#calendar' })
     }
+  }
+  for (const t of todos) {
+    if (t.done_at || !t.due || !t.due_time || t.remind_minutes == null) continue
+    const at = new Date(+zonedToUtc(t.due, t.due_time, tz) - t.remind_minutes * 60000)
+    if (at <= from || at > now) continue
+    const to = recipients(t.member_ids, people, (p) => p.event_reminders)
+    if (to.length) out.push({ key: `task:${t.id}:${t.due}:${t.due_time}:${t.remind_minutes}`, to, title: t.title, body: `Due ${shortDate(t.due, today).replace(/^To/, 'to')} at ${fmtTime(t.due_time)}`, url: './#tasks' })
   }
   // One morning message per person, listing what's theirs.
   const morning = zonedToUtc(today, MORNING, tz)

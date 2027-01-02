@@ -1,10 +1,10 @@
 import type { ReactNode } from 'react'
 import { money, monthOf, monthView, type MonthView } from '../lib/budget.ts'
-import { addDays, daysBetween, eventsOn, fmt, shortDate, weekStart } from '../lib/dates.ts'
+import { addDays, daysBetween, eventsOn, fmt, fmtTime, shortDate, weekStart } from '../lib/dates.ts'
 import { nextOn, parts } from '../lib/home.ts'
 import { holidaysOn } from '../lib/holidays.ts'
 import type { Rows, Task } from '../lib/types.ts'
-import { byPlace, type AppState } from './app.ts'
+import { byPlace, byTime, dueText, type AppState } from './app.ts'
 import { EventRow, TaskRow, timeText } from './bits.tsx'
 import { TxRow } from './budget.tsx'
 import { Icon } from './Icon.tsx'
@@ -64,14 +64,14 @@ const Pair = ({ name, amount, red }: { name: string; amount: string; red?: boole
 const Rowish = ({ title, when }: { title: string; when: string }) => <p style={{ fontSize: 15, lineHeight: 1.25 }}>{title} <span className="soft">{when}</span></p>
 const count = (n: number, one: string, many = one + 's') => `${n} ${n === 1 ? one : many}`
 const more = (n: number, shown: number) => n > shown && <Soft>and {n - shown} more</Soft>
-const byDue = (x: Task, y: Task) => (x.due ?? '9').localeCompare(y.due ?? '9') || x.title.localeCompare(y.title)
+const byDue = (x: Task, y: Task) => (x.due ?? '9').localeCompare(y.due ?? '9') || byTime(x, y) || x.title.localeCompare(y.title)
 
 function dayList(a: AppState, day: string, who?: string) {
   const mine = (ids: string[]) => !who || ids.includes(who)
-  return { events: eventsOn(a.rows.events, day).filter((o) => mine(o.event.member_ids)), tasks: a.rows.tasks.filter((t) => t.due === day && !t.done_at && mine(t.member_ids)) }
+  return { events: eventsOn(a.rows.events, day).filter((o) => mine(o.event.member_ids)), tasks: a.rows.tasks.filter((t) => t.due === day && !t.done_at && mine(t.member_ids)).sort(byTime) }
 }
 function Day({ a, day, who, size, none }: { a: AppState; day: string; who?: string; size: 1 | 2; none: string }) {
-  const { events, tasks } = dayList(a, day, who), all = [...events.map((o) => [o.event.title, timeText(o, day).split(' to ')[0]]), ...tasks.map((t) => [t.title, 'Task'])], most = size === 1 ? 2 : 4
+  const { events, tasks } = dayList(a, day, who), all = [...events.map((o) => [o.event.title, timeText(o, day).split(' to ')[0]]), ...tasks.map((t) => [t.title, t.due_time ? fmtTime(t.due_time) : 'Task'])], most = size === 1 ? 2 : 4
   return all.length ? <>{all.slice(0, most).map(([title, when], i) => <Rowish key={i} title={title} when={when} />)}{more(all.length, most)}</> : <Soft>{none}</Soft>
 }
 
@@ -109,7 +109,7 @@ export function shown(a: AppState, key: string): Shown | null {
       const d = nextOn(e, today)
       return { name: 'Countdown', go: () => a.open({ kind: 'event', id, date: d ?? e.starts_on }), body: () => <><Big>{!d ? 'Passed' : d === today ? 'Today' : count(daysBetween(today, d), 'day')}</Big><Soft>{e.title}{d && `, ${fmt(d, { month: 'short', day: 'numeric' })}`}</Soft></> }
     }
-    case 'soon': return { name, go: tab('tasks'), body: (size) => { const t = open.filter((t) => t.due && t.due > today).sort(byDue).slice(0, size === 1 ? 2 : 3); return t.length ? t.map((t) => <Rowish key={t.id} title={t.title} when={shortDate(t.due!, today)} />) : <Soft>Nothing due soon.</Soft> } }
+    case 'soon': return { name, go: tab('tasks'), body: (size) => { const t = open.filter((t) => t.due && t.due > today).sort(byDue).slice(0, size === 1 ? 2 : 3); return t.length ? t.map((t) => <Rowish key={t.id} title={t.title} when={dueText(t, today)} />) : <Soft>Nothing due soon.</Soft> } }
     case 'mine': return { name, go: tab('tasks'), body: () => { const t = open.filter((t) => t.member_ids.includes(a.me.id)), late = t.filter((t) => t.due && t.due < today).length; return <><Big>{t.length}</Big><Soft>{late ? `${late} overdue` : 'None overdue'}</Soft></> } }
     case 'todo': case 'list': {
       const list = rows.task_lists.find((l) => l.id === id)

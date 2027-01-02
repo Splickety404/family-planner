@@ -51,7 +51,8 @@ async function run() {
     const events = await sql`select id, title, member_ids, remind_minutes, location, travel_minutes, repeat_unit, repeat_every, repeat_days, repeat_nth,
       to_char(starts_on, 'YYYY-MM-DD') starts_on, to_char(ends_on, 'YYYY-MM-DD') ends_on, to_char(start_time, 'HH24:MI') start_time, to_char(repeat_until, 'YYYY-MM-DD') repeat_until,
       array(select to_char(x, 'YYYY-MM-DD') from unnest(skipped) x) skipped from public.events where household_id = ${h.id} and remind_minutes is not null` as unknown as Ev[]
-    const todos = await sql`select id, title, to_char(due, 'YYYY-MM-DD') due, done_at, member_ids from public.tasks where household_id = ${h.id} and done_at is null and due is not null` as unknown as Todo[]
+    const todos = await sql`select id, title, to_char(due, 'YYYY-MM-DD') due, done_at, member_ids,
+      left(to_jsonb(t)->>'due_time', 5) due_time, (to_jsonb(t)->>'remind_minutes')::int remind_minutes from public.tasks t where household_id = ${h.id} and done_at is null and due is not null` as unknown as Todo[]
     for (const m of due(now, from, h.time_zone, events, todos, people)) {
       // Claim it first, so two runs never send the same reminder.
       const [claimed] = await sql`insert into private.sent_reminders (key) values (${m.key}) on conflict do nothing returning key`

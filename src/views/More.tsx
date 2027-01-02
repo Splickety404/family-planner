@@ -43,7 +43,7 @@ function Reminders() {
       <h3 className="row" style={{ gap: 8 }}><Icon name="clock" /> Reminders</h3>
       <p className="soft" role="status" style={{ margin: '6px 0 12px' }}>{text}</p>
       {prefs && <div style={{ marginBottom: 10 }}>
-        <label className="cb"><input type="checkbox" checked={prefs.event_reminders !== false} onChange={(e) => a.run([change('member_prefs', prefs.id, { event_reminders: e.target.checked })])} />Event reminders</label>
+        <label className="cb"><input type="checkbox" checked={prefs.event_reminders !== false} onChange={(e) => a.run([change('member_prefs', prefs.id, { event_reminders: e.target.checked })])} />Event and task reminders</label>
         <label className="cb"><input type="checkbox" checked={prefs.event_news !== false} onChange={(e) => a.run([change('member_prefs', prefs.id, { event_news: e.target.checked })])} />When someone else adds or changes an event</label>
         <label className="cb"><input type="checkbox" checked={prefs.morning_summary !== false} onChange={(e) => a.run([change('member_prefs', prefs.id, { morning_summary: e.target.checked })])} />Task summary at 8 am</label>
       </div>}

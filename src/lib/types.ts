@@ -24,6 +24,8 @@ export type Task = Repeat & {
   workout?: Workout | null
   /** Only the people it's for can see it. Missing until the database is ready for this. */
   personal?: boolean
+  /** Both are missing until the database is ready for them. */
+  due_time?: string | null; remind_minutes?: number | null
 }
 export type Step = { id: string; household_id: string; task_id: string; title: string; done: boolean; position: number }
 /** Budget amounts are whole cents. Months are written as their first day. */

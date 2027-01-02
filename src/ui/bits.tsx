@@ -2,7 +2,7 @@ import { useEffect, useRef, type ReactNode } from 'react'
 import { completeTask, reopenTask } from '../lib/changes.ts'
 import { describeRepeat, fmtTime, nthOf, nthText, shortDate, weekday, type Occurrence } from '../lib/dates.ts'
 import type { Repeat, Task, Unit } from '../lib/types.ts'
-import { COLORS, eventColor, eventIcon, peopleColor, tint, useApp, type AppState } from './app.ts'
+import { COLORS, eventColor, eventIcon, dueText, peopleColor, tint, useApp, type AppState } from './app.ts'
 import { carries } from './carry.ts'
 import { Icon, SYMBOLS } from './Icon.tsx'
 import { workoutLine } from './workout.tsx'
@@ -45,7 +45,8 @@ export function TaskRow({ t, showDue }: { t: Task; showDue?: boolean }) {
       <button className="t" onClick={() => a.open({ kind: 'task', id: t.id })}>
         <b>{t.title}</b>
         <span className="m">
-          {showDue && t.due && <span className={late ? 'red' : ''}>{late && 'Was due '}{shortDate(t.due, a.today)}</span>}
+          {showDue && t.due && <span className={late ? 'red' : ''}>{late && 'Was due '}{dueText(t, a.today)}</span>}
+          {!showDue && t.due && t.due_time && <span>{fmtTime(t.due_time)}</span>}
           {t.workout && <span>{workoutLine(t.workout)}</span>}
           {steps.length > 0 && <span>{steps.filter((s) => s.done).length} of {steps.length} steps</span>}
           {t.repeat_unit && <span>{describeRepeat(t, t.repeat_anchor ?? t.due ?? undefined)}</span>}

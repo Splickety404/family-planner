@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { addDays, weekStart } from '../lib/dates.ts'
 import type { Task } from '../lib/types.ts'
-import { byPlace, useApp } from '../ui/app.ts'
+import { byPlace, byTime, useApp } from '../ui/app.ts'
 import { Chip, TaskRow, Top } from '../ui/bits.tsx'
 import { Icon } from '../ui/Icon.tsx'
 import { WeekPlan, workoutsReady } from '../ui/workout.tsx'
@@ -11,7 +11,7 @@ export function Tasks({ list, setList }: { list: string; setList: (l: string) =>
   const workouts = workoutsReady(a) || a.rows.tasks.some((t) => t.workout), current = list === 'done' || (list === 'workouts' && workouts) || a.people.some((p) => p.id === list) || lists.some((l) => l.id === list) ? list : lists[0]?.id ?? 'done'
   const order = { high: 0, medium: 1, low: 2 }
   const tasks = a.rows.tasks.filter((t) => current === 'done' ? t.done_at : !t.done_at && (current === 'workouts' ? t.workout : t.member_ids.includes(current) || t.list_id === current || (!t.list_id && !t.workout && current === lists[0]?.id)))
-    .sort((x, y) => current === 'done' ? y.done_at!.localeCompare(x.done_at!) : (x.due ?? '9').localeCompare(y.due ?? '9') || order[x.priority] - order[y.priority] || x.title.localeCompare(y.title))
+    .sort((x, y) => current === 'done' ? y.done_at!.localeCompare(x.done_at!) : (x.due ?? '9').localeCompare(y.due ?? '9') || byTime(x, y) || order[x.priority] - order[y.priority] || x.title.localeCompare(y.title))
   const sat = addDays(weekStart(today), 6)
   const groups: [string, (t: Task) => boolean][] = current === 'done' ? [['Finished', () => true]] : [['Overdue', (t) => !!t.due && t.due < today], ['Today', (t) => t.due === today], ['Later this week', (t) => !!t.due && t.due > today && t.due <= sat], ['After that', (t) => !!t.due && t.due > sat], ['No date', (t) => !t.due]]
   const people = [a.me, ...a.people.filter((p) => p.id !== a.me.id)]

@@ -4,7 +4,7 @@ import { TABLES, type Op, type TableName } from './types.ts'
 
 const PAGE = 1000
 const tidy = (r: Record<string, unknown>) => {
-  for (const k of ['start_time', 'end_time']) if (typeof r[k] === 'string') r[k] = (r[k] as string).slice(0, 5)
+  for (const k of ['start_time', 'end_time', 'due_time']) if (typeof r[k] === 'string') r[k] = (r[k] as string).slice(0, 5)
   return r
 }
 

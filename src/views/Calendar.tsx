@@ -4,7 +4,7 @@ import { holidaysOn } from '../lib/holidays.ts'
 import { changeEvent, dragged } from '../lib/changes.ts'
 import { beat } from '../lib/arrivals.ts'
 import { cut, weekBars, type Bar } from '../lib/month.ts'
-import { eventColor, peopleColor, tint, useApp } from '../ui/app.ts'
+import { byTime, eventColor, peopleColor, tint, useApp } from '../ui/app.ts'
 import type { Show } from '../ui/arrivals.tsx'
 import { carries, useCarry } from '../ui/carry.ts'
 import { EventRow, Holiday, TaskRow, Top } from '../ui/bits.tsx'
@@ -13,7 +13,7 @@ import { Icon } from '../ui/Icon.tsx'
 export type CalView = 'month' | 'week' | 'day' | 'agenda'
 
 function DayList({ d }: { d: string }) {
-  const a = useApp(), h = holidaysOn(d, a.home.holidays), e = eventsOn(a.rows.events, d), t = a.rows.tasks.filter((t) => t.due === d)
+  const a = useApp(), h = holidaysOn(d, a.home.holidays), e = eventsOn(a.rows.events, d), t = a.rows.tasks.filter((t) => t.due === d).sort(byTime)
   return <>{h.map((n) => <Holiday key={n} name={n} />)}{e.map((o) => <EventRow key={o.event.id} o={o} day={d} />)}{t.map((t) => <TaskRow key={t.id} t={t} />)}{!h.length && !e.length && !t.length && <p className="soft">Nothing planned.</p>}</>
 }
 
@@ -32,7 +32,7 @@ function TimeGrid({ days, pick }: { days: string[]; pick: (d: string) => void })
         <div className="sm soft" style={{ padding: '8px 4px' }}>All day</div>
         {days.map((d, i) => <div className="ad" key={d} data-day={d}>{holidaysOn(d, a.home.holidays).map((n) => <span key={n} className="hol" style={{ minHeight: 24, fontSize: 13 }}>{n}</span>)}
           {all[i].filter((o) => !timed(o)).map((o) => <button key={o.event.id} className="k" {...carries(o.event, o.date)} style={tint(eventColor(a, o.event))} onClick={() => a.open({ kind: 'event', id: o.event.id, date: o.date })}>{o.event.title}</button>)}
-          {a.rows.tasks.filter((t) => t.due === d).map((t) => <button key={t.id} className="task" style={tint(peopleColor(a, t.member_ids))} onClick={() => a.open({ kind: 'task', id: t.id })}>{t.done_at ? 'Done: ' : 'To do: '}{t.title}</button>)}</div>)}
+          {a.rows.tasks.filter((t) => t.due === d).sort(byTime).map((t) => <button key={t.id} className="task" style={tint(peopleColor(a, t.member_ids))} onClick={() => a.open({ kind: 'task', id: t.id })}>{t.done_at ? 'Done: ' : t.due_time ? fmtTime(t.due_time) + ': ' : 'To do: '}{t.title}</button>)}</div>)}
       </div>
       <div className={'grid' + (wk ? ' wk' : '')} style={cols}>
         <div className="hrs">{Array.from({ length: to - from - 1 }, (_, i) => <span key={i} style={{ top: (i + 1) * HOUR }}>{fmtTime(String(from + i + 1).padStart(2, '0') + ':00')}</span>)}</div>
@@ -68,7 +68,7 @@ function Month({ first, start, weeks, day, setDay, show }: { show?: Show; first:
   return <div className={'month' + (show ? ' show' : '')} ref={box}>{'SMTWTFS'.split('').map((x, i) => <div key={i} className="wd">{x}</div>)}{Array.from({ length: weeks }, (_, w) => {
     const sunday = addDays(start, w * 7), days = Array.from({ length: 7 }, (_, i) => addDays(sunday, i))
     const lay = (top?: Set<string>) => weekBars(a.rows.events, sunday, days.flatMap((d) => holidaysOn(d, a.home.holidays).map((n) => ({ day: d, id: n, text: n }))),
-      a.rows.tasks.filter((t) => t.due && !t.done_at && t.due >= sunday && t.due <= days[6]).map((t) => ({ day: t.due!, id: t.id, text: t.title })), top)
+      a.rows.tasks.filter((t) => t.due && !t.done_at && t.due >= sunday && t.due <= days[6]).sort(byTime).map((t) => ({ day: t.due!, id: t.id, text: t.title })), top)
     let bars = lay()
     // One that would be tucked behind "+2" gets a top row while it's being shown.
     if (fresh && bars.some((b) => b.lane >= LANES && b.event && fresh.has(b.event.id))) bars = lay(fresh)

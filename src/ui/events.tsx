@@ -42,8 +42,10 @@ export function EventSheet({ id, date }: { id: string; date: string }) {
   )
 }
 
-const usual = (v: CalEvent) => v.start_time ? [0, 5, 10, 15, 30, 60, 120, 1440, ...(v.travel_minutes ? [v.travel_minutes] : [])] : [-480, 360, 1800]
-function RemindField({ v, set, own, setOwn }: { v: CalEvent; set: (m: number | null) => void; own: boolean; setOwn: (o: boolean) => void }) {
+type Timed = Pick<CalEvent, 'start_time' | 'travel_minutes' | 'remind_minutes'>
+export const usual = (v: Timed) => v.start_time ? [0, 5, 10, 15, 30, 60, 120, 1440, ...(v.travel_minutes ? [v.travel_minutes] : [])] : [-480, 360, 1800]
+/** `atTime` is what a reminder right at the time is called. */
+export function RemindField({ v, set, own, setOwn, atTime }: { v: Timed; set: (m: number | null) => void; own: boolean; setOwn: (o: boolean) => void; atTime?: string }) {
   const m = v.remind_minutes, at = own && m != null ? remindAt(m, v.start_time) : null
   const choices = [...new Set([...usual(v), ...(m != null && !own ? [m] : [])])]
   return <>
@@ -52,7 +54,7 @@ function RemindField({ v, set, own, setOwn }: { v: CalEvent; set: (m: number | n
       // Starts from the evening before, which always comes ahead of the event.
       set(e.target.value === '' ? null : e.target.value === 'own' ? remindMinutes(1, '18:00', v.start_time) : +e.target.value)
     }}>
-      <option value="">No reminder</option>{choices.map((c) => <option key={c} value={c}>{describeRemind(c, !v.start_time, v.travel_minutes, v.start_time)}</option>)}<option value="own">Choose the day and time…</option></select></label>
+      <option value="">No reminder</option>{choices.map((c) => <option key={c} value={c}>{c === 0 && atTime ? atTime : describeRemind(c, !v.start_time, v.travel_minutes, v.start_time)}</option>)}<option value="own">Choose the day and time…</option></select></label>
     {at && <div className="two">
       <label>Remind on<select value={at.days} onChange={(e) => set(remindMinutes(+e.target.value, at.time, v.start_time))}>{[...new Set([0, 1, 2, 3, 7, 14, at.days])].sort((x, y) => x - y).map((n) => <option key={n} value={n}>{daysBefore(n)}</option>)}</select></label>
       <TimeField label="Remind at" value={at.time} set={(t) => t && set(remindMinutes(at.days, t, v.start_time))} />

@@ -5,7 +5,7 @@ import { moveCard, nextOn, readHome, START, writeHome, type Card, type Look } fr
 import { holidaysOn } from '../lib/holidays.ts'
 import { pickable } from '../lib/budget.ts'
 import { ItemPick } from '../ui/itemPick.tsx'
-import { byPlace, COLORS, eventColor, peopleColor, tint, useApp } from '../ui/app.ts'
+import { byPlace, byTime, COLORS, eventColor, peopleColor, tint, useApp } from '../ui/app.ts'
 import { Chip, EventRow, Holiday, TaskRow, Top } from '../ui/bits.tsx'
 import { catScene, startCats } from '../ui/cats.ts'
 import { allowed, shown, SIMPLE, type Section } from '../ui/homeCards.tsx'
@@ -66,7 +66,7 @@ export function Home() {
   const days = Array.from({ length: n }, (_, i) => addDays(first, i)), isType = rows.event_types.some((t) => t.id === show)
   const mine = (ids: string[]) => who === 'all' || ids.includes(who)
   const evs = (d: string) => show === 'tasks' ? [] : eventsOn(rows.events, d).filter((o) => mine(o.event.member_ids) && (!isType || o.event.type_id === show))
-  const tks = (d: string) => show === 'events' || isType ? [] : rows.tasks.filter((t) => t.due === d && mine(t.member_ids) && (d >= today || t.done_at))
+  const tks = (d: string) => show === 'events' || isType ? [] : rows.tasks.filter((t) => t.due === d && mine(t.member_ids) && (d >= today || t.done_at)).sort(byTime)
   const late = !look.late || show === 'events' || isType ? [] : rows.tasks.filter((t) => !t.done_at && t.due && t.due < today && mine(t.member_ids)).sort((x, y) => x.due!.localeCompare(y.due!))
   const save = (c: Card[], l: Look = look) => { if (l.days !== look.days) setWeek(null); if (prefs) a.run([change('member_prefs', prefs.id, { widgets: writeHome(c, l) })]) }
   const seen = cards.map((card) => ({ card, it: shown(a, card.key) })).filter((x) => edit || x.it)

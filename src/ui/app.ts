@@ -1,4 +1,5 @@
 import { createContext, useContext, type CSSProperties } from 'react'
+import { fmtTime, shortDate } from '../lib/dates.ts'
 import type { CalEvent, Household, Member, Op, Rows, Task, Tx } from '../lib/types.ts'
 
 export type Sheet =
@@ -56,4 +57,9 @@ export const names = (a: AppState, ids: string[]) => {
   const n = a.people.filter((p) => ids.includes(p.id)).map((p) => p.display_name)
   return n.length ? n.length === 1 ? n[0] : n.slice(0, -1).join(', ') + ' and ' + n.at(-1) : 'Anyone'
 }
+/** Tasks with a time first, in order, then the rest as they were. */
+export const byTime = (x: Task, y: Task) => (x.due_time ?? '99').localeCompare(y.due_time ?? '99')
+export const dueText = (t: Task, today: string) => shortDate(t.due!, today) + (t.due_time ? ` at ${fmtTime(t.due_time)}` : '')
+/** The database step for task times has been run. */
+export const canTime = (a: Pick<AppState, 'rows'>) => a.rows.tasks.some((t) => t.due_time !== undefined)
 export const byPlace = <T extends { position: number; id: string }>(list: T[]) => [...list].sort((x, y) => x.position - y.position || x.id.localeCompare(y.id))
