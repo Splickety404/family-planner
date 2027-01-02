@@ -1,6 +1,6 @@
 import { useRef, useState, type FormEvent, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
-import { addMonths, cents, merchantKey, money, monthOf, monthView, heirs, planOp, removeGroup, removeItem, suggest, isSum, typedPlan, typical } from '../lib/budget.ts'
+import { addMonths, cents, merchantKey, money, monthOf, monthView, heirs, pickable, planOp, removeGroup, removeItem, suggest, isSum, typedPlan, typical } from '../lib/budget.ts'
 import { importRows, planRows, readFile, type FileResult } from '../lib/budgetImport.ts'
 import { del, newId, put, set as change } from '../lib/changes.ts'
 import { fmt, shortDate } from '../lib/dates.ts'
@@ -8,6 +8,7 @@ import type { Group, Item, Move, Op, Tx } from '../lib/types.ts'
 import { byPlace, useApp, type AppState } from './app.ts'
 import { Dialog } from './bits.tsx'
 import { Icon } from './Icon.tsx'
+import { ItemPick } from './itemPick.tsx'
 
 export const monthName = (m: string, year = false) => fmt(m, year ? { month: 'long', year: 'numeric' } : { month: 'long' })
 const plain = (c: number) => (c / 100).toFixed(2)
@@ -24,14 +25,6 @@ export function SumHelp({ box, text, set, planned }: { box: RefObject<HTMLInputE
   }
   return <span className="sumhelp num"><span className="signs">{([['+', 'Plus'], ['-', 'Minus'], ['×', 'Times'], ['÷', 'Divided by']] as const).map(([s, name]) => <button key={s} type="button" tabIndex={-1} aria-label={name} onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()} onClick={(e) => { e.stopPropagation(); add(s) }}>{s === '-' ? '−' : s}</button>)}</span>
     <span className="is" role="status">{to !== null && `= ${money(to)}`}</span></span>
-}
-
-export function ItemOptions({ income, keep }: { income?: boolean; keep?: string | null }) {
-  const { rows } = useApp()
-  return byPlace(rows.budget_groups).filter((g) => income === undefined || g.income === income).map((g) => {
-    const items = byPlace(rows.budget_items.filter((i) => i.group_id === g.id && (!i.hidden || i.id === keep)))
-    return items.length > 0 && <optgroup key={g.id} label={g.name}>{items.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}</optgroup>
-  })
 }
 
 export const moveOp = (a: AppState, item_id: string, month: string, amount: number): Op =>
@@ -145,8 +138,7 @@ function DeleteItem({ item, count }: { item: Item; count: number }) {
     <h3>Delete {item.name}?</h3>
     {count || loses ? <>
       <p>{count ? `It has ${count.toLocaleString()} ${count === 1 ? 'transaction' : 'transactions'}. Choose a category to take ${count === 1 ? 'it' : 'them'}, along with any planned amounts and balance.` : 'It has money in it. Choose a category to take that, or it will be removed too.'} To keep its history separate, hide it instead.</p>
-      <label>Move its history to<select value={to} onChange={(e) => { setTo(e.target.value); setError('') }}><option value="">{count ? 'Choose…' : 'Nowhere, remove it'}</option>
-        {byPlace(a.rows.budget_groups).map((g) => { const list = byPlace(choices.filter((i) => i.group_id === g.id)); return list.length > 0 && <optgroup key={g.id} label={g.name}>{list.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}</optgroup> })}</select></label>
+      <ItemPick label="Move its history to" items={pickable(a.rows).filter((i) => choices.includes(i))} value={to} set={(id) => { setTo(id); setError('') }} none={count ? 'Choose…' : 'Nowhere, remove it'} />
       <p className="sm">{item.carries ? 'Only funds are listed.' : 'Funds aren’t listed.'}</p></> : <p>It has no transactions. Any amounts planned for it are removed.</p>}
     {error && <p role="alert" className="error">{error}</p>}
     <div className="row wrap"><button type="button" className="btn d" onClick={go}>Yes, delete it</button><button type="button" className="btn" onClick={() => setOpen(false)}>Keep it</button></div></div>
@@ -202,7 +194,7 @@ export function OverflowSheet({ month }: { month: string }) {
     <Dialog title="Use Overflow">
       <p>{monthName(month)} has <b className="num">{money(v.overflow)}</b> of Overflow.{v.expected !== v.received && <span className="soft"> It’s based on your monthly income, not the {money(v.received)} that {v.over ? 'arrived' : 'has arrived so far'}.</span>}</p>
       <form className="sh" style={{ padding: 0 }} onSubmit={save} noValidate>
-        {parts.map((p, i) => <div className="two" key={i}><label>Category<select value={p.item} onChange={(e) => edit(i, { item: e.target.value })}><option value="">Choose…</option><ItemOptions income={false} /></select></label><Money label="Amount" value={p.text} set={(text) => edit(i, { text })} /></div>)}
+        {parts.map((p, i) => <div className="two" key={i}><ItemPick items={pickable(a.rows, false)} value={p.item} set={(item) => edit(i, { item })} none="Choose…" /><Money label="Amount" value={p.text} set={(text) => edit(i, { text })} /></div>)}
         <div className="row sp wrap"><button type="button" className="btn" onClick={() => setParts([...parts, { item: '', text: left > 0 ? plain(left) : '' }])}><Icon name="plus" /> Another category</button><span className={'num ' + (left < 0 ? 'red' : 'soft')}>{money(Math.abs(left))} {left < 0 ? 'too much' : 'stays in Overflow'}</span></div>
         {error && <p role="alert" className="error">{error}</p>}
         <button className="btn p">Move money</button>
@@ -248,7 +240,7 @@ export function TxForm({ tx, month, item }: { tx: Tx | null; month: string; item
       <label>{kind === 'in' ? 'From' : kind === 'transfer' ? 'Description' : 'Where'}<input value={v.merchant} maxLength={200} list="merchants" autoComplete="off" onChange={(e) => set({ merchant: e.target.value })} onBlur={recall} /></label>
       <datalist id="merchants">{[...new Map(a.rows.transactions.map((t) => [merchantKey(t.merchant), t.merchant])).values()].sort().map((m) => <option key={m} value={m} />)}</datalist>
       {kind !== 'transfer' && <>
-        {parts.map((p, i) => <div key={p.id} className={split ? 'two' : ''}><label>Category<select value={p.item} onChange={(e) => { setChosen(true); setGuess(false); edit(i, { item: e.target.value }) }}><option value="">Choose later</option><ItemOptions keep={p.item} /></select></label>
+        {parts.map((p, i) => <div key={p.id} className={split ? 'two' : ''}><ItemPick items={pickable(a.rows, undefined, p.item)} value={p.item} set={(item) => { setChosen(true); setGuess(false); edit(i, { item }) }} none="Choose later" />
           {split && <div className="row" style={{ alignItems: 'end', gap: 2 }}><div className="grow"><Money label="Amount" value={p.text} set={(text) => edit(i, { text })} /></div><button type="button" className="ib" aria-label="Remove this part" onClick={() => setParts(parts.filter((_, j) => j !== i))}><Icon name="x" /></button></div>}</div>)}
         {guess && <p className="soft sm" role="status">Suggested from past purchases here. Change it if it’s different this time.</p>}
         <div className="row sp wrap"><button type="button" className="btn" onClick={() => setParts([...(split ? parts : [{ ...parts[0], text: '' }]), { id: newId(), item: '', text: '' }])}>{split ? 'Add a part' : 'Split between categories'}</button>

@@ -3,6 +3,8 @@ import { set as change } from '../lib/changes.ts'
 import { addDays, eventsOn, fmt, weekStart } from '../lib/dates.ts'
 import { moveCard, nextOn, readHome, START, writeHome, type Card, type Look } from '../lib/home.ts'
 import { holidaysOn } from '../lib/holidays.ts'
+import { pickable } from '../lib/budget.ts'
+import { ItemPick } from '../ui/itemPick.tsx'
 import { byPlace, COLORS, eventColor, peopleColor, tint, useApp } from '../ui/app.ts'
 import { Chip, EventRow, Holiday, TaskRow, Top } from '../ui/bits.tsx'
 import { catScene, startCats } from '../ui/cats.ts'
@@ -36,7 +38,7 @@ function Choices({ cards, look, save }: Edit) {
   return <>
     <div className="card pick"><h2>Add cards</h2><p className="soft">Only you see these choices. Everyone sets up their own Home.</p>
       {owner && rows.budget_groups.length > 0 && <section><h3>Budget</h3>
-        <div className="two"><Pick label="A category" first="Choose, like fun money" pick={(id) => add('cat:' + id)}>{byPlace(rows.budget_groups).map((g) => { const items = byPlace(rows.budget_items.filter((i) => i.group_id === g.id && !i.hidden && !has('cat:' + i.id))); return items.length > 0 && <optgroup key={g.id} label={g.name}>{items.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}</optgroup> })}</Pick>
+        <div className="two"><ItemPick label="A category" items={pickable(rows).filter((i) => !has('cat:' + i.id))} value="" set={(id) => id && add('cat:' + id)} none="Choose, like fun money" />
           <Pick label="A whole group" first="Choose a group" pick={(id) => add('group:' + id)}>{byPlace(rows.budget_groups).filter((g) => !g.income && !has('group:' + g.id) && rows.budget_items.some((i) => i.group_id === g.id && !i.hidden)).map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Pick></div>
         {simple('Budget')}</section>}
       <section><h3>Calendar</h3>

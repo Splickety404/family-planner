@@ -206,3 +206,30 @@ export function placeItem(rows: Rows, id: string, group: string, before: string 
   list.splice(at < 0 ? list.length : at, 0, item)
   return list.flatMap((i, position) => i.id === id && i.group_id !== group ? [set('budget_items', id, { group_id: group, position })] : i.position === position ? [] : [set('budget_items', i.id, { position })])
 }
+
+/* ---- choosing a category ---- */
+/** Categories that can be chosen, in the order the budget shows them. */
+export function pickable(rows: Rows, income?: boolean, keep?: string | null): Item[] {
+  const place = <T extends { position: number; id: string }>(list: T[]) => [...list].sort((x, y) => x.position - y.position || x.id.localeCompare(y.id))
+  return place(rows.budget_groups).filter((g) => income === undefined || g.income === income).flatMap((g) => place(rows.budget_items.filter((i) => i.group_id === g.id && (!i.hidden || i.id === keep))))
+}
+const wordsOf = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f'’]/g, '').toLowerCase().replace(/&/g, ' and ').split(/[^a-z0-9]+/).filter(Boolean)
+/** What someone typing `text` probably means, best first: names that start that way, then words in a name, then anywhere, then the group's name. */
+export function findItems(rows: Rows, items: Item[], text: string): Item[] {
+  const want = wordsOf(text), groups = new Map(rows.budget_groups.map((g) => [g.id, wordsOf(g.name)]))
+  if (!want.length) return []
+  const score = (i: Item) => {
+    const name = wordsOf(i.name), all = [...name, ...groups.get(i.group_id) ?? []]
+    if (name.join(' ').startsWith(want.join(' '))) return 0
+    if (want.every((w) => name.some((n) => n.startsWith(w)))) return 1
+    if (want.every((w) => name.some((n) => n.includes(w)))) return 2
+    return want.every((w) => all.some((n) => n.startsWith(w))) ? 3 : 9
+  }
+  return items.map((i, n) => ({ i, n, s: score(i) })).filter((x) => x.s < 9).sort((x, y) => x.s - y.s || x.n - y.n).map((x) => x.i)
+}
+/** The categories purchases went into most recently. */
+export function lately(rows: Rows, items: Item[], most = 5): Item[] {
+  const last = new Map<string, string>()
+  for (const t of rows.transactions) if (t.item_id && t.date > (last.get(t.item_id) ?? '')) last.set(t.item_id, t.date)
+  return items.filter((i) => last.has(i.id)).sort((x, y) => last.get(y.id)!.localeCompare(last.get(x.id)!)).slice(0, most)
+}

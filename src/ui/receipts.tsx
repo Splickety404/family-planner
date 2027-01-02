@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { money, monthOf, usual } from '../lib/budget.ts'
+import { money, monthOf, pickable, usual } from '../lib/budget.ts'
 import { del, idFrom, newId, set as change } from '../lib/changes.ts'
 import { shortDate } from '../lib/dates.ts'
 import { openReceipt } from '../lib/readReceipt.ts'
@@ -7,7 +7,8 @@ import { byCategory, matchFor, nearby, refundFor, sortReceipt, waiting, withMemo
 import type { Receipt, ReceiptLine, Rows, Tx } from '../lib/types.ts'
 import { useApp } from './app.ts'
 import { Dialog } from './bits.tsx'
-import { ItemOptions, TxRow } from './budget.tsx'
+import { TxRow } from './budget.tsx'
+import { ItemPick } from './itemPick.tsx'
 import { Icon } from './Icon.tsx'
 
 /** Money still needing a home, whatever month it's in. */
@@ -99,7 +100,7 @@ function Sorter({ r }: { r: Receipt }) {
     <div>{lines.map((l, i) => <div key={i} style={{ padding: '12px 0', borderTop: '1px solid var(--line)' }}>
       <div className="row sp" style={{ alignItems: 'start' }}><b style={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{l.name}</b><b className="num" style={{ flex: 'none' }}>{money(l.amount)}</b></div>
       {l.returned && <p className="sm soft">{l.returned === 'started' ? `Return started. Expect up to ${money(l.full ?? l.amount)} back.` : 'Returned.'}</p>}
-      <select aria-label={`Category for ${l.name}`} style={{ marginTop: 8, ...(!l.item_id && { borderColor: 'var(--blush)' }) }} value={l.item_id ?? ''} onChange={(e) => { setError(''); edit(i, e.target.value || null) }}><option value="">Choose a category</option><ItemOptions income={false} keep={l.item_id} /></select></div>)}</div>
+      <div style={{ marginTop: 8 }}><ItemPick label={`Category for ${l.name}`} hideLabel items={pickable(a.rows, false, l.item_id)} value={l.item_id ?? ''} set={(id) => { setError(''); edit(i, id || null) }} none="Choose a category" needed /></div></div>)}</div>
     <p className="soft sm">Prices include each item’s share of tax, fees, discounts and gift cards.</p>
     {!left && <dl className="sums num">{[...byCategory(lines)].map(([item, n]) => <div key={item} style={{ display: 'contents' }}><dt>{name(item)}</dt><dd>{money(n)}</dd></div>)}</dl>}
     {r.total! > 0 && (near.length ? <fieldset style={{ display: 'grid', gap: 0 }}><legend>{charges.length ? 'Paid by' : 'Which purchase is this?'}</legend>{near.map((t) => <label className="cb" key={t.id}><input type="checkbox" checked={picked.includes(t.id)} onChange={(e) => { setError(''); setPicked(e.target.checked ? [...picked, t.id] : picked.filter((x) => x !== t.id)) }} /><span className="grow">{describe(t)}</span><span className="num">{money(-t.amount)}</span></label>)}
