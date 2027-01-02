@@ -13,6 +13,9 @@ const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const s = (v: unknown) => v == null ? '' : String(v)
 const list = (v: unknown) => Array.isArray(v) ? v : []
 
+/** The sheet can be shared, so private tasks and their steps stay out of it. */
+export const shared = (d: Data): Data => { const tasks = d.tasks.filter((t) => !t.personal), ids = new Set(tasks.map((t) => t.id)); return { ...d, tasks, task_steps: d.task_steps.filter((x) => ids.has(x.task_id)) } }
+
 export function repeats(r: Row): string {
   if (!r.repeat_unit) return ''
   const n = Number(r.repeat_every) || 1, unit = s(r.repeat_unit), days = list(r.repeat_days).map((d) => DAYS[Number(d)])

@@ -48,7 +48,8 @@ export function TaskRow({ t, showDue }: { t: Task; showDue?: boolean }) {
           {showDue && t.due && <span className={late ? 'red' : ''}>{late && 'Was due '}{shortDate(t.due, a.today)}</span>}
           {t.workout && <span>{workoutLine(t.workout)}</span>}
           {steps.length > 0 && <span>{steps.filter((s) => s.done).length} of {steps.length} steps</span>}
-          {t.repeat_unit && <span>{describeRepeat(t)}</span>}
+          {t.repeat_unit && <span>{describeRepeat(t, t.repeat_anchor ?? t.due ?? undefined)}</span>}
+          {t.personal && <span>Private</span>}
           {t.priority === 'high' && !t.done_at && <span className="red">High priority</span>}
         </span>
       </button>

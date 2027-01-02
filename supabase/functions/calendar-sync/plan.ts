@@ -20,7 +20,7 @@ export type GoogleItem = {
 }
 export type Mirror = { id: string; title: string; starts_on: string; ends_on: string; start_time: string | null; end_time: string | null; location: string; notes: string; link: string }
 
-const COLOR_IDS: Record<string, string> = { lavender: '1', sage: '2', plum: '3', blush: '4', gold: '5', ginger: '6', teal: '7', stone: '8', sky: '9' }
+const COLOR_IDS: Record<string, string> = { lavender: '1', sage: '2', plum: '3', blush: '4', gold: '5', ginger: '6', teal: '7', stone: '8', sky: '9', cherry: '11', rose: '4', olive: '2', emerald: '10', navy: '9', cocoa: '8' }
 const DAYS = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA']
 const pad = (n: number) => String(n).padStart(2, '0')
 const at = (d: string) => new Date(d + 'T12:00:00Z')

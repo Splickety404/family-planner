@@ -1,7 +1,7 @@
 // Copies the household's data into its Google Sheet. Runs every night, and when an owner taps Back up now.
 import postgres from 'npm:postgres@3.4.7'
 import { call, cors, GoogleError, googleToken, reply, robot as readRobot, signedIn } from '../_shared/google.ts'
-import { explain, missingTabs, moreRows, tabs, TITLES, type Data } from './tabs.ts'
+import { shared, explain, missingTabs, moreRows, tabs, TITLES, type Data } from './tabs.ts'
 
 declare const Deno: { env: { get(k: string): string | undefined }; serve(h: (r: Request) => Promise<Response>): void }
 
@@ -35,7 +35,7 @@ async function backup(household: string): Promise<string> {
   try {
     const access = await googleToken(robot, 'https://www.googleapis.com/auth/spreadsheets'), base = SHEETS + encodeURIComponent(h.google_sheet_id)
     const check = async (r: Response) => { if (!r.ok) throw new GoogleError(r.status, 'sheet'); return r.json() }
-    const filled = tabs(data, made)
+    const filled = tabs(shared(data), made)
     const look = async () => (await check(await call(access, base + '?fields=sheets.properties(sheetId,title,gridProperties.rowCount)'))).sheets.map((x: { properties: { sheetId: number; title: string } }) => x.properties)
     const edit = async (requests: unknown[]) => { if (requests.length) await check(await call(access, base + ':batchUpdate', { method: 'POST', body: JSON.stringify({ requests }) })) }
     await edit(missingTabs(await look()))

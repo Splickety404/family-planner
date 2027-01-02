@@ -91,7 +91,7 @@ export const WEEK_PLAN: { day: number; title: string; notes: string; workout: Wo
     move('1', 'Barbell hip thrust', 4, '10-12', 90), move('2', 'Push-up', 3, 'As many as you can', 60), move('3', 'Romanian deadlift', 4, '8-10', 90), move('4', 'Step-up', 3, '8 each leg', 60), move('5', 'Barbell curl', 3, '10-12', 60)] } },
 ]
 /** Five tasks that repeat weekly, the first of each on or after `start`. */
-export const addWeek = (household_id: string, member: string, start: string): Op[] => WEEK_PLAN.map(({ day, title, notes, workout }) => put('tasks', {
+export const addWeek = (household_id: string, member: string, start: string, canHide = false): Op[] => WEEK_PLAN.map(({ day, title, notes, workout }) => put('tasks', {
   id: newId(), household_id, list_id: null, title, notes, due: addDays(start, (day - weekday(start) + 7) % 7), member_ids: [member], priority: 'medium', repeat_unit: 'week', repeat_every: 1, repeat_days: [], repeat_until: null,
-  repeat_from: 'due', repeat_anchor: null, event_id: null, event_date: null, done_at: null, done_by: null, workout } satisfies Task))
+  repeat_from: 'due', repeat_anchor: null, event_id: null, event_date: null, done_at: null, done_by: null, workout, ...(canHide && { personal: true }) } satisfies Task))
 export const nextMonday = (today: string) => addDays(today, (8 - weekday(today)) % 7)

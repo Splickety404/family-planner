@@ -26,6 +26,19 @@ test('counting from completion restarts from today', () => {
   const t = task({ due: '2026-12-01', ...weekly, repeat_every: 2, repeat_from: 'done' })
   assert.equal(completeTask(rows0(), t, M, today).next, '2026-12-28')
 })
+test('a chore on the 3rd Thursday stays on it, done early, late, moved or skipped', () => {
+  const t = task({ due: '2027-01-21', repeat_unit: 'month', repeat_days: [4], repeat_nth: 3 }), next = (x, day) => completeTask(rows0(), x, M, day).next
+  assert.equal(next(t, '2027-01-10'), '2027-02-18'); assert.equal(next(t, '2027-02-20'), '2027-03-18'); assert.equal(skipTask(t, '2027-01-10').next, '2027-02-18')
+  const made = completeTask(rows0(), t, M, '2027-01-21').ops.find((o) => o.kind === 'insert').row
+  assert.deepEqual([made.due, made.repeat_nth, made.repeat_days], ['2027-02-18', 3, [4]])
+  for (const day of ['2027-01-19', '2027-01-25']) assert.equal(next({ ...t, ...moveTask(t, day)[0].row }, day), '2027-02-18')
+  assert.equal(next({ ...t, repeat_every: 3 }, '2027-01-21'), '2027-04-15'); assert.equal(next({ ...t, due: '2027-01-29', repeat_days: [5], repeat_nth: -1 }, '2027-01-29'), '2027-02-26')
+})
+test('the database keeps only sensible weekday patterns for tasks', async () => {
+  const { as, h } = await setup(), add = (x) => as(A, `insert into public.tasks (household_id, title, due, repeat_unit, repeat_days, repeat_nth) values ('${h}', 'Filter', '2027-01-21', ${x}) returning repeat_nth`)
+  assert.equal((await add(`'month', '{4}', 3`)).rows[0].repeat_nth, 3); await add(`'year', '{5}', -1`); await add(`'month', '{}', null`)
+  await assert.rejects(add(`'month', '{4}', 5`)); await assert.rejects(add(`'week', '{4}', 3`)); await assert.rejects(add(`'month', '{}', 3`))
+})
 test('moving one occurrence keeps the pattern, and finishing early does not repeat the same one', () => {
   const t = task({ due: '2026-12-15', repeat_anchor: '2026-12-14', ...weekly })
   assert.equal(completeTask(rows0(), t, M, today).next, '2026-12-21')

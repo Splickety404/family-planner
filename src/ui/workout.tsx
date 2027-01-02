@@ -13,6 +13,8 @@ import { beep, hush, speak, useAwake, wake } from './sound.ts'
 
 const prefsOf = (a: { rows: Rows; me: { id: string } }) => a.rows.member_prefs.find((p) => p.id === a.me.id)
 /** False until the database step for workouts has been run. */
+/** The database step for private tasks has been run. */
+export const canHide = (a: { rows: Rows }) => a.rows.tasks.some((t) => t.personal !== undefined)
 export const workoutsReady = (a: { rows: Rows; me: { id: string } }) => prefsOf(a)?.workout_sound !== undefined
 const target = (m: Move) => `${m.sets} ${m.sets === 1 ? 'set' : 'sets'}, ${m.reps.toLowerCase()}${/^[\d\s-]+$/.test(m.reps) ? ' reps' : ''}`
 
@@ -184,5 +186,5 @@ export function WeekPlan() {
   return <div className="card weekplan"><h2>5-day plan, about 40 minutes a day</h2><p className="soft">Strength on Monday, Wednesday and Friday. Treadmill and core on Tuesday and Thursday. Uses a bench, a rack, a barbell, dumbbells and a treadmill.</p>
     <div className="moves">{WEEK_PLAN.map((d) => <div className="mv" key={d.day}><div className="row"><Figure of={exercise(d.workout.kind === 'strength' ? d.workout.moves[0].name : d.workout.parts[1].say)!} still /><span className="grow"><b>{d.title}</b><span className="soft sm">{['', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'][d.day]}, {d.workout.kind === 'strength' ? d.workout.moves.map((m) => m.name.toLowerCase()).join(', ') : `${minutes(d.workout)} minutes of timed commands`}</span></span></div></div>)}</div>
     <label>Start on or after<input type="date" value={start} min={a.today} onChange={(e) => setStart(e.target.value)} /></label>
-    <button className="btn p" disabled={!start} onClick={() => a.run(addWeek(a.home.id, a.me.id, start), 'Five workouts added. They repeat every week.')}>Add to my tasks</button></div>
+    <button className="btn p" disabled={!start} onClick={() => a.run(addWeek(a.home.id, a.me.id, start, canHide(a)), 'Five workouts added. They repeat every week.')}>Add to my tasks</button></div>
 }

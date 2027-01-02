@@ -1,7 +1,7 @@
 // Nightly Sheet backup: what each tab contains.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { missingTabs, moreRows, repeats, tabs, TITLES } from '../supabase/functions/sheet-backup/tabs.ts'
+import { missingTabs, moreRows, repeats, shared, tabs, TITLES } from '../supabase/functions/sheet-backup/tabs.ts'
 
 const data = {
   household: { name: 'Home' },
@@ -44,4 +44,10 @@ test('tabs are added once, and a new spreadsheet’s first tab is reused', () =>
 test('a tab gets more rows only when its data needs them', () => {
   const rows = (n) => Array.from({ length: n }, () => ['x']), sheets = [{ sheetId: 1, title: 'A', gridProperties: { rowCount: 1000 } }, { sheetId: 2, title: 'B', gridProperties: { rowCount: 3000 } }]
   assert.deepEqual(moreRows(sheets, [{ title: 'A', rows: rows(2137) }, { title: 'B', rows: rows(2137) }]), [{ appendDimension: { sheetId: 1, dimension: 'ROWS', length: 1637 } }])
+})
+
+test('private tasks and their steps stay out of the sheet', () => {
+  const mixed = { ...data, tasks: [...data.tasks, { ...data.tasks[0], id: 'p', title: 'Secret', personal: true }], task_steps: [...data.task_steps, { id: 'q', task_id: 'p', title: 'Hush', done: false, position: 0 }] }
+  assert.match(JSON.stringify(tabs(mixed, 'x')), /Secret/); assert.doesNotMatch(JSON.stringify(tabs(shared(mixed), 'x')), /Secret|Hush/)
+  assert.deepEqual(tabs(shared(data), 'x'), tabs(data, 'x'))
 })

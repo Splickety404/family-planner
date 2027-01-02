@@ -39,6 +39,8 @@ export const COLORS: Record<string, [name: string, dark: string, light: string, 
   sage: ['Sage', '#5c7556', '#dde6d6'], blush: ['Blush', '#a85f58', '#f4ddd7'], gold: ['Yellow', '#755600', '#ffe58a', '#f2b90d'],
   sky: ['Sky', '#4c6f8a', '#d8e5ed'], lavender: ['Lavender', '#75628f', '#e5deee'], plum: ['Plum', '#8a4f6d', '#f0dae4'],
   teal: ['Teal', '#3f7672', '#d3e6e3'], ginger: ['Ginger', '#a0562f', '#f6dfcd'], stone: ['Stone', '#6a6055', '#e8e1d6'],
+  cherry: ['Cherry', '#a32822', '#fad0cb', '#cf3a32'], rose: ['Rose', '#a8316a', '#fbd3e4', '#e0578f'], olive: ['Olive', '#5f6318', '#e9ecb9', '#8f9626'],
+  emerald: ['Emerald', '#12694a', '#c0ecd8', '#1c9c6c'], navy: ['Navy', '#2c4478', '#ccd7f0'], cocoa: ['Cocoa', '#6a432c', '#e6d0c0'],
 }
 /** `--c` is dark enough for words. `--dot` is for solid marks, where a dark yellow would look brown. */
 export const tint = (color: string | null | undefined): CSSProperties => {
